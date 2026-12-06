@@ -19,6 +19,28 @@ async function drawFrameOnCanvas(file, timeStampt, ctx, width) {
     }
 }
 
+function getFileDetails(file) {
+    const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BlobSource(file),
+    });
+
+    let duration = input.computeDuration();
+    const videoTrack = input.getPrimaryVideoTrack();
+    if (videoTrack) {
+        let frameRateMetrics = videoTrack.getFrameRateMetrics();
+        let frameRate = frameRateMetrics.bestGuessFrameRate;
+    }
+    return {
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        lastModified: file.lastModified,
+        frameRate: frameRate,
+        duration: duration,
+    };
+}
+
 function getCanvasSize(canvas) {
     return {
         width: canvas.canvas.width,
@@ -31,4 +53,5 @@ function setCanvasSize(canvas, width, height) {
     canvas.canvas.height = height;
 }
 
-export { drawFrameOnCanvas, setCanvasSize }
+
+export { drawFrameOnCanvas, setCanvasSize, getCanvasSize, getFileDetails}

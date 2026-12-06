@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import './App.css'
-import { drawFrameOnCanvas, setCanvasSize } from './components/FrameTools.js'
+import { drawFrameOnCanvas, setCanvasSize, getFileDetails } from './components/FrameTools.js'
 
 function App() {
   const [testFile, setTestFile] = useState(null)
@@ -8,6 +8,8 @@ function App() {
   const [page, setPage] = useState("edit")
   const canvasRef = useRef(null)
   const editCanvasRef = useRef(null)
+  const [files, setFiles] = useState([])
+  const [fileDetails, setFileDetails] = useState([])
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -31,6 +33,21 @@ function App() {
     }
   }
 
+  function handleEditFileInput(event) {
+    let file = event.target.files[0]
+    if (file) {
+      console.log('Selected file:', file.name)
+      for (let i = 0; i < files.length; i++) {
+        if (files[i].name === file.name) {
+          console.log('File already exists in the list.')
+          return
+        }
+      }
+      let fileDetails = getFileDetails(file)
+      setFiles(prevFiles => [...prevFiles, file])
+      setFileDetails(prevDetails => [...prevDetails, fileDetails])
+    }
+  }
   return (
     <div className='masterContainer'>
       {page === "test" &&
@@ -48,7 +65,7 @@ function App() {
         <div className='editFileViewer'>
           <p>File Viewer</p>
           <p>Upload a file</p>
-          <input type="file" name="file" id="file" onChange={console.log("toBeAdded") /* handleEditFileInput */} />
+          <input type="file" name="file" id="file" onChange={handleEditFileInput} />
 
         </div>
         <div className='editFrameViewer'>
