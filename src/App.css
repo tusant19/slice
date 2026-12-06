@@ -1,0 +1,76 @@
+:root {
+    --bg-dark-1: #1e1e1e;
+    --bg-dark-2: #2e2e2e;
+    --border-dark-1: #3e3e3e;
+    --border-dark-2: #4e4e4e;
+    --text-light-1: #ffffff;
+    --text-light-2: #dddddd;
+}
+
+.masterContainer {
+    min-height: 100vh;
+    background-color: var(--bg-dark-2);
+}
+
+.testContainer {
+    color: var(--text-light-1);
+}
+
+
+
+.navContainer {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: fixed;
+    bottom: 0;
+    width: 100%;
+    height: 5dvh;
+    background-color: var(--bg-dark-1);
+    border-top: 2px solid var(--border-dark-2);
+}
+
+.navContainer button {
+    margin: 0 1vw;
+    padding: 0vh 1vw;
+    box-sizing: border-box;
+    height: 70%;
+    font-size: 16px;
+    cursor: pointer;
+    text-align: center;
+    background-color: var(--bg-dark-2);
+    border: 1px solid var(--border-dark-2);
+    border-radius: 1vh;
+    color: var(--text-light-2);
+}
+
+.editContainer {
+    display: grid;
+    grid-template-columns: 25dvw 50dvw 25dvw;
+    grid-template-rows: 50dvh 35dvh;
+    height: 95dvh;
+}
+
+.editFileViewer {
+    color: var(--text-light-1);
+    grid-column: 1;
+    grid-row: 1; 
+}
+
+.editFrameViewer {
+    color: var(--text-light-1);
+    grid-column: 2;
+    grid-row: 1;
+}
+
+.editPropertiesPanel {
+    color: var(--text-light-1);
+    grid-column: 3;
+    grid-row: 1;
+}
+
+.editTimeline {
+    color: var(--text-light-1);
+    grid-column: 1 / span 3;
+    grid-row: 2;
+}
