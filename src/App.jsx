@@ -8,8 +8,9 @@ function App() {
   const [page, setPage] = useState("edit")
   const canvasRef = useRef(null)
   const editCanvasRef = useRef(null)
-  const [files, setFiles] = useState([])
+  const filesRef = useRef([])
   const [fileDetails, setFileDetails] = useState([])
+  const fileCanvasRefs = useRef([])
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -22,7 +23,7 @@ function App() {
     if (testFile && canvasRef.current) {
       let ctx = canvasRef.current.getContext('2d')
       setCanvasSize(ctx, 640, 480)
-      drawFrameOnCanvas(testFile, testFrame, ctx, 640)
+      drawFrameOnCanvas(testFile, testFrame, ctx)
     }
   }
 
@@ -34,20 +35,30 @@ function App() {
   }
 
   function handleEditFileInput(event) {
+    
     let file = event.target.files[0]
+    
     if (file) {
-      console.log('Selected file:', file.name)
-      for (let i = 0; i < files.length; i++) {
-        if (files[i].name === file.name) {
-          console.log('File already exists in the list.')
-          return
-        }
-      }
-      let fileDetails = getFileDetails(file)
-      setFiles(prevFiles => [...prevFiles, file])
+      filesRef.current.push(file)
+      let fileDetails = getFileDetails(file, null)
+      
       setFileDetails(prevDetails => [...prevDetails, fileDetails])
+      console.log('File details:', fileDetails)
     }
   }
+
+  function updateThumbnail() {
+    console.log('Updating thumbnails for files:', filesRef.current)
+    filesRef.current.forEach((file, index) => {
+      console.log(`Updating thumbnail for file: ${file.name} at index ${index}`)
+      let canvas = fileCanvasRefs.current[index]
+      if (canvas) {
+        let ctx = canvas.getContext('2d')
+        drawFrameOnCanvas(file, 0, ctx)
+      }
+    })
+  }
+
   return (
     <div className='masterContainer'>
       {page === "test" &&
@@ -66,6 +77,16 @@ function App() {
           <p>File Viewer</p>
           <p>Upload a file</p>
           <input type="file" name="file" id="file" onChange={handleEditFileInput} />
+          <div className='fileList'>
+            {filesRef.current.map((file, index) => (
+              <div key={index} className='fileItem' onLoad={updateThumbnail} ref={(el) => {
+                updateThumbnail()
+              }}>
+                <canvas ref={(el) => (fileCanvasRefs.current[index] = el)} id={`fileCanvas-${index}`} key={index + "canvas"} width="160" height="90" ></canvas>
+                <p>{file.name}</p>
+              </div>
+            ))}
+          </div>
 
         </div>
         <div className='editFrameViewer'>

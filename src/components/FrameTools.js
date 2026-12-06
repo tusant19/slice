@@ -1,6 +1,6 @@
 import { Input, ALL_FORMATS, BlobSource, VideoSampleSink } from 'mediabunny'
 
-async function drawFrameOnCanvas(file, timeStampt, ctx, width) {
+async function drawFrameOnCanvas(file, timeStampt, ctx) {
     const input = new Input({
         formats: ALL_FORMATS,
         source: new BlobSource(file),
@@ -19,17 +19,42 @@ async function drawFrameOnCanvas(file, timeStampt, ctx, width) {
     }
 }
 
-function getFileDetails(file) {
+async function getFrameAtTimestamp(file, timestamp) {
     const input = new Input({
         formats: ALL_FORMATS,
         source: new BlobSource(file),
     });
-
-    let duration = input.computeDuration();
-    const videoTrack = input.getPrimaryVideoTrack();
+    const videoTrack = await input.getPrimaryVideoTrack();
     if (videoTrack) {
-        let frameRateMetrics = videoTrack.getFrameRateMetrics();
-        let frameRate = frameRateMetrics.bestGuessFrameRate;
+        const decodable = await videoTrack.canDecode();
+        if (decodable) {
+            const sink = new VideoSampleSink(videoTrack);
+            const frame = await sink.getSample(timestamp);
+            return frame;
+        }
+    }
+}
+
+async function getFileDetails(file, ctx) {
+    const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BlobSource(file),
+    });
+    
+    let duration = input.computeDuration();
+    const videoTrack = await input.getPrimaryVideoTrack();
+    let decodable = await videoTrack.canDecode();
+    if (!decodable) {
+        console.error('File cannot be decoded:', file.name);
+        return null;
+    }
+    let frameRate = null;
+    if (videoTrack) {
+        let frameRateMetrics = videoTrack.computeFrameRateMetrics();
+        frameRate = frameRateMetrics.bestGuessFrameRate;
+    }
+    if (ctx) {
+        await drawFrameOnCanvas(file, 0, ctx);
     }
     return {
         name: file.name,
@@ -38,6 +63,7 @@ function getFileDetails(file) {
         lastModified: file.lastModified,
         frameRate: frameRate,
         duration: duration,
+        time_added: new Date().toISOString(),
     };
 }
 
