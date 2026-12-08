@@ -162,8 +162,9 @@ function App() {
               </div>
             ))}
           </div>
-          <div className='timelineCurrentTimeBarContainer' style={{ position: 'relative', minHeight: '100%', minWidth: '100%' }}>
-              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `${currentTime * pixelsPerSecond}px`, height: '100%', width: '10px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
+          <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '100%', minWidth: '100%' }}>
+              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 0.5vh)', left: `calc(${currentTime * pixelsPerSecond}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10' }}></div>
+              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `${currentTime * pixelsPerSecond}px`, height: '100%', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
             </div>
         </div>
       </div>
