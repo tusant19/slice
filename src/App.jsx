@@ -18,6 +18,7 @@ function App() {
   const isDraggingRef = useRef(false)
   const endXRef = useRef(0)
   const timerRef = useRef(0)
+  const projectFrameRateRef = useRef(60)
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -93,6 +94,12 @@ function App() {
       if (isDraggingRef.current) {
         isDraggingRef.current = false
         endXRef.current = event.clientX
+        let leftOverTime = endXRef.current / pixelsPerSecond % projectFrameRateRef.current
+        if (leftOverTime !== 0) {
+          endXRef.current -= leftOverTime * pixelsPerSecond
+        } else {
+          endXRef.current = endXRef.current
+        }
         setCurrentTime(endXRef.current / pixelsPerSecond)
         timerRef.current = 0
       }
@@ -100,7 +107,13 @@ function App() {
 
     document.addEventListener('mousemove', (event) => {
       if (isDraggingRef.current && timerRef.current >= 20) {
-        endXRef.current = event.clientX
+        if (event.clientX <= 0) {
+          endXRef.current = 0
+        } else if (event.clientX >= window.innerWidth) {
+          endXRef.current = window.innerWidth
+        } else {
+          endXRef.current = event.clientX
+        }
         setCurrentTime(endXRef.current / pixelsPerSecond)
         timerRef.current = 0
       }
@@ -155,6 +168,9 @@ function App() {
           <p>To be added</p>
         </div>
         <div className='editTimeline'>
+          <div className='timelineTimeContainer' style={{ width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
+            <p>{currentTime.toFixed(0)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
+          </div>
           <div className='timelineSecondsBar'>
             {Array.from({ length: Math.ceil(duration) }, (_, i) => (
               <div key={i} className='timelineSecond'>
