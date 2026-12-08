@@ -195,7 +195,7 @@ function App() {
         </div>
         <div className='editTimeline'>
           <div className='timelineTimeContainer' style={{ width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
-            <p>{currentTime.toFixed(0)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
+            <p>{Math.trunc(currentTime)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
           </div>
           <div className='timelineSecondsBar' onMouseDown={handleTimelineClick}>
             {Array.from({ length: Math.ceil(duration) }, (_, i) => (

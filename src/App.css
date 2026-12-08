@@ -1,6 +1,7 @@
 :root {
     --bg-dark-1: #1e1e1e;
     --bg-dark-2: #2e2e2e;
+    --bg-dark-highlight: #333333;
     --border-dark-1: #3e3e3e;
     --border-dark-2: #4e4e4e;
     --text-light-1: #ffffff;
@@ -87,6 +88,12 @@
     position: relative;
     align-items: center;
     justify-content: space-between;
+    padding: 0.25dvh 0
+}
+
+.timelineSecondsBar:hover {
+    background-color: var(--bg-dark-highlight);
+    transition: background-color ease-in-out 0.05s;
 }
 
 .fileItem {
