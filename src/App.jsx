@@ -82,6 +82,23 @@ function App() {
     isDraggingRef.current = false
   }
 
+  function handleTimelineClick(event) {
+    console.log('Timeline clicked at position:', event.clientX)
+    let clickX = event.clientX
+    console.log('Click X position:', clickX)
+    let leftOverTime = (clickX / pixelsPerSecond) % projectFrameRateRef.current
+    console.log('Left over time:', leftOverTime)
+    if (leftOverTime !== 0) {
+      console.log('Adjusting clickX by leftOverTime:', leftOverTime)
+      clickX -= leftOverTime
+    } else {
+      console.log('No adjustment needed for clickX:', clickX)
+      clickX = clickX
+    }
+    console.log('current clickX after adjustment:', clickX)
+    setCurrentTime(clickX / pixelsPerSecond)
+  }
+
   useEffect(() => {
     document.addEventListener('mousedown', (event) => {
       if (event.target.classList.contains('timelineCurrentTime')) {
@@ -96,10 +113,11 @@ function App() {
         endXRef.current = event.clientX
         let leftOverTime = endXRef.current / pixelsPerSecond % projectFrameRateRef.current
         if (leftOverTime !== 0) {
-          endXRef.current -= leftOverTime * pixelsPerSecond
+          endXRef.current -= leftOverTime
         } else {
           endXRef.current = endXRef.current
         }
+        console.log('current time: ' + endXRef.current / pixelsPerSecond)
         setCurrentTime(endXRef.current / pixelsPerSecond)
         timerRef.current = 0
       }
@@ -118,6 +136,8 @@ function App() {
         timerRef.current = 0
       }
     })
+
+    
   }, [])
 
   useEffect(() => {
@@ -171,9 +191,9 @@ function App() {
           <div className='timelineTimeContainer' style={{ width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
             <p>{currentTime.toFixed(0)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
           </div>
-          <div className='timelineSecondsBar'>
+          <div className='timelineSecondsBar' onMouseDown={handleTimelineClick}>
             {Array.from({ length: Math.ceil(duration) }, (_, i) => (
-              <div key={i} className='timelineSecond'>
+              <div key={i} className='timelineSecond' style={{ position: 'absolute', left: `${i * pixelsPerSecond}px` }}>
                 {i}
               </div>
             ))}
