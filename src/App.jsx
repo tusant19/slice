@@ -133,13 +133,13 @@ function App() {
         <div className='editFileViewer'>
           <p>File Viewer</p>
           <p>Upload a file</p>
-          <input type="file" name="file" id="file" onChange={handleEditFileInput} />
+          <input type="file" name="file" id="file" accept="video/*" onChange={handleEditFileInput} />
           <div className='fileList'>
             {filesRef.current.map((file, index) => (
               <div key={index} className='fileItem' onLoad={updateThumbnail} ref={(el) => {
                 updateThumbnail()
               }}>
-                <canvas ref={(el) => (fileCanvasRefs.current[index] = el)} id={`fileCanvas-${index}`} key={index + "canvas"} width="160" height="90" ></canvas>
+                <canvas ref={(el) => (fileCanvasRefs.current[index] = el)} id={`fileCanvas-${index}`} key={index + "canvas"}  ></canvas>
                 <p>{file.name}</p>
               </div>
             ))}
@@ -165,7 +165,15 @@ function App() {
           <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '100%', minWidth: '100%' }}>
               <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 0.5vh)', left: `calc(${currentTime * pixelsPerSecond}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10' }}></div>
               <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `${currentTime * pixelsPerSecond}px`, height: '100%', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
+          </div>
+          <div className='tracksContainer'>
+            <div className='videoTracksContainer'>
+              <p>Video Tracks</p>
             </div>
+            <div className='audioTracksContainer'>
+              <p>Audio Tracks</p>
+            </div>
+          </div>
         </div>
       </div>
       }
