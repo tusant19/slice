@@ -5,6 +5,7 @@
     --border-dark-2: #4e4e4e;
     --text-light-1: #ffffff;
     --text-light-2: #dddddd;
+    --timeline-bar-color-gray: #525252;
 }
 
 .masterContainer {
@@ -73,4 +74,14 @@
     color: var(--text-light-1);
     grid-column: 1 / span 3;
     grid-row: 2;
+    min-width: 100%;
+}
+
+.timelineSecondsBar {
+    display: flex;
+    height: 2dvh;
+    font-size: 1dvh;
+    position: relative;
+    align-items: center;
+    justify-content: space-between;
 }

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import './App.css'
 import { drawFrameOnCanvas, setCanvasSize, getFileDetails } from './components/FrameTools.js'
 
@@ -11,6 +11,13 @@ function App() {
   const filesRef = useRef([])
   const [fileDetails, setFileDetails] = useState([])
   const fileCanvasRefs = useRef([])
+  const [pixelsPerSecond, setPixelsPerSecond] = useState(100)
+  const [duration, setDuration] = useState(window.innerWidth / pixelsPerSecond)
+  const [currentTime, setCurrentTime] = useState(0)
+  const startXRef = useRef(0)
+  const isDraggingRef = useRef(false)
+  const endXRef = useRef(0)
+  const timerRef = useRef(0)
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -59,6 +66,56 @@ function App() {
     })
   }
 
+  useEffect(() => {
+    window.setInterval(() => {
+      timerRef.current += 20;
+    }, 20);
+  }, []);
+
+
+  function timelineBarClickStart(event) {
+    isDraggingRef.current = true
+  }
+
+  function timelineBarClickEnd(event) {
+    isDraggingRef.current = false
+  }
+
+  useEffect(() => {
+    document.addEventListener('mousedown', (event) => {
+      if (event.target.classList.contains('timelineCurrentTime')) {
+        isDraggingRef.current = true
+        startXRef.current = event.clientX
+      }
+    })
+    
+    document.addEventListener('mouseup', (event) => {
+      if (isDraggingRef.current) {
+        isDraggingRef.current = false
+        endXRef.current = event.clientX
+        setCurrentTime(endXRef.current / pixelsPerSecond)
+        timerRef.current = 0
+      }
+    })
+
+    document.addEventListener('mousemove', (event) => {
+      if (isDraggingRef.current && timerRef.current >= 20) {
+        endXRef.current = event.clientX
+        setCurrentTime(endXRef.current / pixelsPerSecond)
+        timerRef.current = 0
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('resize', () => {
+      if (timerRef.current >= 100) {
+        setDuration(window.innerWidth / pixelsPerSecond)
+        timerRef.current = 0
+      }
+    })
+  }, [])
+
   return (
     <div className='masterContainer'>
       {page === "test" &&
@@ -98,8 +155,16 @@ function App() {
           <p>To be added</p>
         </div>
         <div className='editTimeline'>
-          <p>Timeline</p>
-          <p>To be added</p>
+          <div className='timelineSecondsBar'>
+            {Array.from({ length: Math.ceil(duration) }, (_, i) => (
+              <div key={i} className='timelineSecond'>
+                {i}
+              </div>
+            ))}
+          </div>
+          <div className='timelineCurrentTimeBarContainer' style={{ position: 'relative', minHeight: '100%', minWidth: '100%' }}>
+              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `${currentTime * pixelsPerSecond}px`, height: '100%', width: '10px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
+            </div>
         </div>
       </div>
       }
