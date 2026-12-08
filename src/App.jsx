@@ -18,7 +18,7 @@ function App() {
   const isDraggingRef = useRef(false)
   const endXRef = useRef(0)
   const timerRef = useRef(0)
-  const projectFrameRateRef = useRef(60)
+  const projectFrameRateRef = useRef(30)
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -137,7 +137,13 @@ function App() {
       }
     })
 
-    
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') {
+        setCurrentTime(prevTime => Math.max(0, prevTime - 1 / projectFrameRateRef.current / 2))
+      } else if (event.key === 'ArrowRight') {
+        setCurrentTime(prevTime => prevTime + 1 / projectFrameRateRef.current / 2)
+      }
+    })
   }, [])
 
   useEffect(() => {
