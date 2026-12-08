@@ -18,7 +18,11 @@ function App() {
   const isDraggingRef = useRef(false)
   const endXRef = useRef(0)
   const timerRef = useRef(0)
-  const projectFrameRateRef = useRef(30)
+  const videoTrackCount = useRef(1)
+  const audioTrackCount = useRef(1)
+  const [videoClips, setVideoClips] = useState([])
+  const [audioClips, setAudioClips] = useState([])
+  const projectFrameRateRef = useRef(60)
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -175,7 +179,9 @@ function App() {
           <input type="file" name="file" id="file" accept="video/*" onChange={handleEditFileInput} />
           <div className='fileList'>
             {filesRef.current.map((file, index) => (
-              <div key={index} className='fileItem' onLoad={updateThumbnail} ref={(el) => {
+              <div key={index} className='fileItem' onLoad={updateThumbnail} draggable={true} onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', index);
+              }} ref={(el) => {
                 updateThumbnail()
               }}>
                 <canvas ref={(el) => (fileCanvasRefs.current[index] = el)} id={`fileCanvas-${index}`} key={index + "canvas"}  ></canvas>
@@ -208,12 +214,28 @@ function App() {
               <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 0.5vh)', left: `calc(${currentTime * pixelsPerSecond}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10' }}></div>
               <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `${currentTime * pixelsPerSecond}px`, height: '100%', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
           </div>
-          <div className='tracksContainer'>
-            <div className='videoTracksContainer'>
-              <p>Video Tracks</p>
+          <div className='tracksContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '100%' }}>
+            <div className='videoTracksContainer'  >
+              {Array.from({ length: videoTrackCount.current }, (_, index) => (
+                <div key={index} className='videoTrack'>
+                  <div className='videoTrackTitle'>
+                    <p>Video Track {index + 1}</p>
+                  </div>  
+                  {videoClips.map((clip, clipIndex) => (
+                    <div key={clipIndex} className='videoClip'>
+                      <p>Video Clip {clipIndex + 1}</p>
+                    </div>
+                  ))}
+                </div>
+                
+              ))}
             </div>
             <div className='audioTracksContainer'>
-              <p>Audio Tracks</p>
+              {Array.from({ length: audioTrackCount.current }, (_, index) => (
+                <div key={index} className='audioTrack'>
+                  <p>Audio Track {index + 1}</p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
