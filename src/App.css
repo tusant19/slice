@@ -155,11 +155,3 @@
     align-items: flex-start;
     align-content: flex-start;
 }
-
-.timelineCurrentTimeBarContainer {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    position: relative;
-    height: 2dvh;
-    width: 100%;
-}

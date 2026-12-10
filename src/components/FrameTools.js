@@ -41,7 +41,8 @@ async function getFileDetails(file, ctx) {
         source: new BlobSource(file),
     });
     
-    let duration = input.computeDuration();
+    let duration = await input.computeDuration();
+    console.log('File duration from computeDuration():', duration, 'seconds');
     const videoTrack = await input.getPrimaryVideoTrack();
     let decodable = await videoTrack.canDecode();
     if (!decodable) {
