@@ -60,17 +60,13 @@ function App() {
     }
   }
 
-  function updateThumbnail() {
-    console.log('Updating thumbnails for files:', filesRef.current)
+  useEffect(() => {
+    if (page !== "edit") return
     filesRef.current.forEach((file, index) => {
-      console.log(`Updating thumbnail for file: ${file.name} at index ${index}`)
-      let canvas = fileCanvasRefs.current[index]
-      if (canvas) {
-        let ctx = canvas.getContext('2d')
-        drawFrameOnCanvas(file, 0, ctx)
-      }
+      const canvas = fileCanvasRefs.current[index]
+      if (canvas) drawFrameOnCanvas(file, 0, canvas.getContext('2d'))
     })
-  }
+  }, [fileDetails, page])
 
   useEffect(() => {
     window.setInterval(() => {
@@ -138,8 +134,31 @@ function App() {
         }
         setCurrentTime(getTimeAtTimelineX(endXRef.current))
         timerRef.current = 0
+
+        
       }
     })
+
+    while (isDraggingRef.current) {
+      //if its close to the edge and theres scrollable content, scroll the timeline
+      let playHeadPosition = currentTime * pixelsPerSecond - getTimelineScrollLeft()
+      const offsetX = window.innerWidth * 0.1
+      let isDragging = isDraggingRef.current
+      if (isDragging) {
+        if (playHeadPosition <= offsetX + 50) {
+          const innerTracksContainer = document.querySelector('.innerTracksContainer')
+          if (innerTracksContainer && innerTracksContainer.scrollLeft > 0) {
+            innerTracksContainer.scrollLeft -= 10
+          }
+        } else if (playHeadPosition >= window.innerWidth - 50) {
+          const innerTracksContainer = document.querySelector('.innerTracksContainer')
+          if (innerTracksContainer && innerTracksContainer.scrollLeft < innerTracksContainer.scrollWidth - innerTracksContainer.clientWidth) {
+            innerTracksContainer.scrollLeft += 10
+          }
+        }
+      }
+    }
+
 
     document.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') {
@@ -276,10 +295,8 @@ function App() {
           <input type="file" name="file" id="file" accept="video/*" onChange={handleEditFileInput} />
           <div className='fileList'>
             {filesRef.current.map((file, index) => (
-              <div key={index} className='fileItem' onLoad={updateThumbnail} draggable={true} onDragStart={(e) => {
+              <div key={index} className='fileItem' draggable={true} onDragStart={(e) => {
                 e.dataTransfer.setData('text/plain', index);
-              }} ref={(el) => {
-                updateThumbnail()
               }}>
                 <canvas ref={(el) => (fileCanvasRefs.current[index] = el)} id={`fileCanvas-${index}`} key={index + "canvas"}  ></canvas>
                 <p>{file.name}</p>
@@ -310,9 +327,9 @@ function App() {
               ))}
             </div>
           </div>
-          <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '100%', minWidth: '100%', pointerEvents: 'none' }}>
-              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 0.5vh)', left: `calc(10vw + ${currentTime * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10', pointerEvents: 'auto' }}></div>
-              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTime * pixelsPerSecond - timelineScrollLeft}px)`, height: '40vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0', pointerEvents: 'auto' }}></div> 
+          <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '80%', minWidth: '100%', pointerEvents: 'none' }}>
+              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTime * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10', pointerEvents: 'auto' }}></div>
+              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTime * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto' }}></div> 
           </div>
           <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '100%', width: '100%' }}>
             <div className='trackNamesContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '10vw', borderRight: '1px solid var(--border-dark-2)' }}>
