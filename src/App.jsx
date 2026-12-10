@@ -182,13 +182,60 @@ function App() {
     })
     console.log('All file details:', allFileDetails)
     console.log('Dropped file details:', dropFileDetails)
+    // end debug
 
+    
     let timelineXScrollPx = document.querySelector('.innerTracksContainer').scrollLeft
     let dropX = event.clientX - window.innerWidth * 0.1
     let duration = dropFileDetails.duration
     let startTime = (dropX + timelineXScrollPx) / pixelsPerSecond
     let endTime = startTime + duration
-    if (file) {
+
+    //check if any clip is overlapping at any point
+    let isOverlapping = false;
+    videoClips.forEach((clip) => {
+      if ((startTime >= clip.startTime && startTime < clip.startTime + clip.duration) || (endTime > clip.startTime && endTime <= clip.startTime + clip.duration) || (startTime <= clip.startTime && endTime >= clip.startTime + clip.duration)) {
+        isOverlapping = true;
+      }
+    });
+    if (isOverlapping && file) {
+      //check all existing tracks for available space
+      let availableTrackIndex = -1;
+      for (let i = 0; i < videoTrackCount.current; i++) {
+        let trackClips = videoClips.filter((clip) => clip.trackIndex === i);
+        let isTrackOverlapping = false;
+        trackClips.forEach((clip) => {
+          if ((startTime >= clip.startTime && startTime < clip.startTime + clip.duration) || (endTime > clip.startTime && endTime <= clip.startTime + clip.duration) || (startTime <= clip.startTime && endTime >= clip.startTime + clip.duration)) {
+            isTrackOverlapping = true;
+          }
+        });
+        if (!isTrackOverlapping) {
+          availableTrackIndex = i;
+          break;
+        }
+      }
+      if (availableTrackIndex === -1) {
+        //no available track, add a new track
+        videoTrackCount.current += 1;
+        availableTrackIndex = videoTrackCount.current - 1;
+        console.log('No available track, adding new track. New video track count:', videoTrackCount.current);
+      }
+      let newClip = {
+        title: file.name,
+        duration: duration,
+        startTime: startTime,
+        file: file,
+        trackIndex: availableTrackIndex
+      }
+
+      if (endTime > duration) {
+        let projectDuration = endTime;
+        setDuration(projectDuration);
+        console.log('Project duration updated to:', projectDuration);
+      }
+
+      setVideoClips(prevClips => [...prevClips, newClip])
+    } else if (file) {
       console.log('duration:', duration)
       console.log('Dropped file:', file.name, 'at start time:', startTime, 's, end time:', endTime, 's')
       if (endTime > duration) {
@@ -201,6 +248,7 @@ function App() {
         duration: duration,
         startTime: startTime,
         file: file,
+        trackIndex: 0,
       }
       setVideoClips(prevClips => [...prevClips, newClip])
     }
@@ -268,9 +316,9 @@ function App() {
           </div>
           <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '100%', width: '100%' }}>
             <div className='trackNamesContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '10vw', borderRight: '1px solid var(--border-dark-2)' }}>
-              {Array.from({ length: videoTrackCount.current }, (_, index) => (
-                <div key={index} className='videoTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
-                  <p>Video Track {index + 1}</p>
+              {Array.from({ length: videoTrackCount.current }, (_, index) => videoTrackCount.current - index - 1).map((trackIndex) => (
+                <div key={trackIndex} className='videoTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
+                  <p>Video Track {trackIndex + 1}</p>
                 </div>
               ))}
               {Array.from({ length: audioTrackCount.current }, (_, index) => (
@@ -280,11 +328,11 @@ function App() {
               ))}
             </div>
             <div className='innerTracksContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '90vw' , overflowX: 'auto', overflowY: 'auto' }}>
-              <div className='videoTracksContainer'  style={{ minWidth: '90vw', height: '7vh' }}>
+              <div className='videoTracksContainer'  style={{ minWidth: '90vw' }}>
                 
-                {Array.from({ length: videoTrackCount.current }, (_, index) => (
-                  <div key={index} className='videoTrack' onDrop={handleVideoDrop} onDragOver={(e) => e.preventDefault()} style={{ minHeight: '7vh', minWidth: '100%' }}>
-                    {videoClips.map((clip, clipIndex) => (
+                {Array.from({ length: videoTrackCount.current }, (_, index) => videoTrackCount.current - index - 1).map((trackIndex) => (
+                  <div key={trackIndex} className='videoTrack' onDrop={handleVideoDrop} onDragOver={(e) => e.preventDefault()} style={{ minHeight: '7vh', minWidth: '100%' }}>
+                    {videoClips.filter((clip) => clip.trackIndex === trackIndex).map((clip, clipIndex) => (
                       <div key={clipIndex} className='videoClip' style={{ minHeight: '7vh', width: clip.duration * pixelsPerSecond, marginLeft: clip.startTime * pixelsPerSecond, backgroundColor: 'red', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
                         <p>Video Clip {clip.title}</p>
                       </div>
@@ -294,7 +342,7 @@ function App() {
                   
                 ))}
               </div>
-              <div className='audioTracksContainer' style={{ minWidth: '90vw', height: '7vh' }}>
+              <div className='audioTracksContainer' style={{ minWidth: '90vw' }}>
                 
                 {Array.from({ length: audioTrackCount.current }, (_, index) => (
                   <div key={index} className='audioTrack' style={{ minHeight: '7vh', minWidth: '100%' }}>
@@ -307,7 +355,7 @@ function App() {
                     
                   </div>
                 ))}
-                <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
+                <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'red' }}></div>
               </div>
             </div>
           </div>
