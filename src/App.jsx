@@ -87,8 +87,9 @@ function App() {
   }
 
   function handleTimelineClick(event) {
+    const offsetX = window.innerWidth * 0.1
     console.log('Timeline clicked at position:', event.clientX)
-    let clickX = event.clientX
+    let clickX = Math.max(0, event.clientX - offsetX)
     console.log('Click X position:', clickX)
     let leftOverTime = (clickX / pixelsPerSecond) % projectFrameRateRef.current
     console.log('Left over time:', leftOverTime)
@@ -114,7 +115,8 @@ function App() {
     document.addEventListener('mouseup', (event) => {
       if (isDraggingRef.current) {
         isDraggingRef.current = false
-        endXRef.current = event.clientX
+        const offsetX = window.innerWidth * 0.1
+        endXRef.current = Math.max(0, event.clientX - offsetX)
         let leftOverTime = endXRef.current / pixelsPerSecond % projectFrameRateRef.current
         if (leftOverTime !== 0) {
           endXRef.current -= leftOverTime
@@ -129,12 +131,14 @@ function App() {
 
     document.addEventListener('mousemove', (event) => {
       if (isDraggingRef.current && timerRef.current >= 20) {
-        if (event.clientX <= 0) {
+        const offsetX = window.innerWidth * 0.1
+        const maxX = window.innerWidth - offsetX
+        if (event.clientX <= offsetX) {
           endXRef.current = 0
         } else if (event.clientX >= window.innerWidth) {
-          endXRef.current = window.innerWidth
+          endXRef.current = maxX
         } else {
-          endXRef.current = event.clientX
+          endXRef.current = event.clientX - offsetX
         }
         setCurrentTime(endXRef.current / pixelsPerSecond)
         timerRef.current = 0
@@ -163,7 +167,7 @@ function App() {
     <div className='masterContainer'>
       {page === "test" &&
       <div className='testContainer'>
-        <p>Uuuh does this work</p>
+        <p>This page is just for my stupid tests, nothing to see here.</p>
         <p>Upload a file</p>
         <input type="file" name="file" id="file" onChange={handleTestFileChange} />
         <input type="text" name="timestamp" id="timestamp" placeholder='Timestamp of frame to display' onChange={handleTestFrameChange} />
@@ -200,10 +204,11 @@ function App() {
           <p>To be added</p>
         </div>
         <div className='editTimeline'>
-          <div className='timelineTimeContainer' style={{ width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
-            <p>{Math.trunc(currentTime)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
+          <div className='timelineContainer'>
+            <div className='timelineTimeContainer' style={{ gridRow: '1', gridColumn: '1 / -1', width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
+            <p style={{ margin: '5px' }}> {Math.trunc(currentTime)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
           </div>
-          <div className='timelineSecondsBar' onMouseDown={handleTimelineClick}>
+          <div className='timelineSecondsBar' style={{ gridRow: '2', gridColumn: '2' }} onMouseDown={handleTimelineClick}>
             {Array.from({ length: Math.ceil(duration) }, (_, i) => (
               <div key={i} className='timelineSecond' style={{ position: 'absolute', left: `${i * pixelsPerSecond}px` }}>
                 {i}
@@ -211,32 +216,54 @@ function App() {
             ))}
           </div>
           <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '100%', minWidth: '100%' }}>
-              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 0.5vh)', left: `calc(${currentTime * pixelsPerSecond}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10' }}></div>
-              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `${currentTime * pixelsPerSecond}px`, height: '100%', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
+              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 0.5vh)', left: `calc(10vw + ${currentTime * pixelsPerSecond}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10' }}></div>
+              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTime * pixelsPerSecond}px)`, height: '100%', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '0' }}></div> 
           </div>
-          <div className='tracksContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '100%' }}>
-            <div className='videoTracksContainer'  >
+          <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '100%', width: '100%' }}>
+            <div className='trackNamesContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '10vw', borderRight: '1px solid var(--border-dark-2)' }}>
               {Array.from({ length: videoTrackCount.current }, (_, index) => (
-                <div key={index} className='videoTrack'>
-                  <div className='videoTrackTitle'>
-                    <p>Video Track {index + 1}</p>
-                  </div>  
-                  {videoClips.map((clip, clipIndex) => (
-                    <div key={clipIndex} className='videoClip'>
-                      <p>Video Clip {clipIndex + 1}</p>
-                    </div>
-                  ))}
+                <div key={index} className='videoTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
+                  <p>Video Track {index + 1}</p>
                 </div>
-                
               ))}
-            </div>
-            <div className='audioTracksContainer'>
               {Array.from({ length: audioTrackCount.current }, (_, index) => (
-                <div key={index} className='audioTrack'>
+                <div key={index} className='audioTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
                   <p>Audio Track {index + 1}</p>
                 </div>
               ))}
             </div>
+            <div className='innerTracksContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '90vw' , overflowX: 'hidden', overflowY: 'hidden' }}>
+              <div className='videoTracksContainer'  style={{ minWidth: '90vw', height: '7vh' }}>
+                
+                {Array.from({ length: videoTrackCount.current }, (_, index) => (
+                  <div key={index} className='videoTrack' style={{ minHeight: '7vh', minWidth: '100%' }}>
+                    {videoClips.map((clip, clipIndex) => (
+                      <div key={clipIndex} className='videoClip'>
+                        <p>Video Clip {clipIndex + 1}</p>
+                      </div>
+                    ))}
+                    <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
+                  </div>
+                  
+                ))}
+              </div>
+              <div className='audioTracksContainer' style={{ minWidth: '90vw', height: '7vh' }}>
+                
+                {Array.from({ length: audioTrackCount.current }, (_, index) => (
+                  <div key={index} className='audioTrack' style={{ minHeight: '7vh', minWidth: '100%' }}>
+                    <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
+                    {audioClips.map((clip, clipIndex) => (
+                      <div key={clipIndex} className='audioClip'>
+                        <p>Audio Clip {clipIndex + 1}</p>
+                      </div>
+                    ))}
+                    
+                  </div>
+                ))}
+                <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
+              </div>
+            </div>
+          </div>
           </div>
         </div>
       </div>

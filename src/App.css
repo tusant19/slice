@@ -50,7 +50,7 @@
 .editContainer {
     display: grid;
     grid-template-columns: 25dvw 50dvw 25dvw;
-    grid-template-rows: 50dvh 35dvh;
+    grid-template-rows: 50dvh 40dvh;
     height: 95dvh;
 }
 
@@ -79,6 +79,15 @@
     grid-column: 1 / span 3;
     grid-row: 2;
     min-width: 100%;
+}
+
+.timelineContainer {
+    display: grid;
+    grid-template-rows: auto 2dvh 1fr;
+    grid-template-columns: 10vw 1fr;
+    gap: 0;
+    height: 100%;
+    width: 100%;
 }
 
 .timelineSecondsBar {
@@ -145,4 +154,12 @@
     overflow-y: auto;
     align-items: flex-start;
     align-content: flex-start;
+}
+
+.timelineCurrentTimeBarContainer {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    position: relative;
+    height: 2dvh;
+    width: 100%;
 }
