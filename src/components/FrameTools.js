@@ -113,7 +113,7 @@ async function drawCachedFrameOnCanvas (frame, ctx) {
     console.log('Drawing cached frame on canvas');
     console.log('Frame:', frame);
     if (frame) {
-        console.log(frame);
+        console.log(frame); 
         ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);
     }
 };

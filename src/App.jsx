@@ -25,6 +25,10 @@ function App() {
   const [audioClips, setAudioClips] = useState([])
   const projectFrameRateRef = useRef(30)
   const framesOfFilesRef = useRef({}) //object to store frames of files in bitmap format for caching, key is file name, value is array of frames
+  const projectHeightRef = useRef(1080)
+  const projectWidthRef = useRef(1920)
+  const playTimerRef = useRef(null)
+  let multiplierToGetToHeightFromWidth = projectHeightRef.current / projectWidthRef.current
 
   function handleTestFileChange(event) {
     let file = event.target.files[0]
@@ -284,7 +288,10 @@ function App() {
   function displayFrameAtCurrentTime() {
     let canvasSize = getCanvasSize(editCanvasRef.current)
     if (canvasSize.width < window.innerWidth * 0.6 || canvasSize.height < window.innerHeight * 0.4) {
-      setCanvasSize(editCanvasRef.current.getContext('2d'), window.innerWidth * 0.6, window.innerHeight * 0.4)
+      let width = window.innerWidth * 0.5
+      let height = width * multiplierToGetToHeightFromWidth
+      let ctx = editCanvasRef.current.getContext('2d')
+      setCanvasSize(ctx, width, height)
     }
     if (videoClips.length === 0) return;
     let clipToDisplay = videoClips.find((clip) => currentTime >= clip.startTimeOnTimeline && currentTime <= clip.endTimeOnTimeline)
@@ -349,6 +356,19 @@ function App() {
     return time - leftover
   }
 
+  function handlePlay() {
+    if (playTimerRef.current) return
+    playTimerRef.current = setInterval(() => {
+      setCurrentTime(prevTime => prevTime + 1 / projectFrameRateRef.current / 2)
+    }, 1000 / projectFrameRateRef.current / 2)
+  }
+
+  function handlePause() {
+    if (playTimerRef.current) {
+      clearInterval(playTimerRef.current)
+      playTimerRef.current = null
+    }
+  } 
 
   return (
     <div className='masterContainer'>
@@ -389,6 +409,10 @@ function App() {
           <p>To be added</p>
         </div>
         <div className='editTimeline'>
+          <div className='timelineTools'>
+            <button onClick={handlePlay}>Play</button>
+            <button onClick={handlePause}>Pause</button>
+          </div>
           <div className='timelineContainer'>
             <div className='timelineTimeContainer' style={{ gridRow: '1', gridColumn: '1 / -1', width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
             <p style={{ margin: '5px' }}> {Math.trunc(currentTime)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
