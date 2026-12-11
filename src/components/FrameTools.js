@@ -1,6 +1,6 @@
 import { Input, ALL_FORMATS, BlobSource, VideoSampleSink } from 'mediabunny'
 
-async function drawFrameOnCanvas(file, timeStampt, ctx) {
+async function drawFrameOnCanvas(file, timeStamp, ctx) {
     const input = new Input({
         formats: ALL_FORMATS,
         source: new BlobSource(file),
@@ -11,10 +11,11 @@ async function drawFrameOnCanvas(file, timeStampt, ctx) {
         const decodable = await videoTrack.canDecode();
         if (decodable) {
             const sink = new VideoSampleSink(videoTrack);
-            const frame = await sink.getSample(timeStampt);
+            const frame = await sink.getSample(timeStamp);
             frame.drawWithFit(ctx, {
                 fit: 'contain',
             });
+            frame.close();
         }
     }
 }
@@ -70,8 +71,8 @@ async function getFileDetails(file, ctx) {
 
 function getCanvasSize(canvas) {
     return {
-        width: canvas.canvas.width,
-        height: canvas.canvas.height
+        width: canvas.width,
+        height: canvas.height
     };
 }
 

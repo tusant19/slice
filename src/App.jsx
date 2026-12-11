@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import './App.css'
-import { drawFrameOnCanvas, setCanvasSize, getFileDetails } from './components/FrameTools.js'
+import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize } from './components/FrameTools.js'
 
 function App() {
   const [testFile, setTestFile] = useState(null)
@@ -204,30 +204,23 @@ function App() {
     // end debug
 
     
-    let timelineXScrollPx = document.querySelector('.innerTracksContainer').scrollLeft
-    let dropX = event.clientX - window.innerWidth * 0.1
-    let duration = dropFileDetails.duration
-    let startTime = (dropX + timelineXScrollPx) / pixelsPerSecond
-    let endTime = startTime + duration
+    let innerTracksContainer = event.currentTarget.closest('.innerTracksContainer')
+    let timelineXScrollPx = innerTracksContainer.scrollLeft
+    let dropX = event.clientX - innerTracksContainer.getBoundingClientRect().left
+    let clipDuration = dropFileDetails.duration
+    let startTimeOnTimeline = (dropX + timelineXScrollPx) / pixelsPerSecond
+    let endTimeOnTimeline = startTimeOnTimeline + clipDuration
+    let insideClipStartTime = 0;
+    let insideClipEndTime = clipDuration;
 
     //check if any clip is overlapping at any point
-    let isOverlapping = false;
-    videoClips.forEach((clip) => {
-      if ((startTime >= clip.startTime && startTime < clip.startTime + clip.duration) || (endTime > clip.startTime && endTime <= clip.startTime + clip.duration) || (startTime <= clip.startTime && endTime >= clip.startTime + clip.duration)) {
-        isOverlapping = true;
-      }
-    });
+    const overlaps = (clip) => startTimeOnTimeline < clip.endTimeOnTimeline && endTimeOnTimeline > clip.startTimeOnTimeline
+    let isOverlapping = videoClips.some(overlaps)
     if (isOverlapping && file) {
       //check all existing tracks for available space
       let availableTrackIndex = -1;
       for (let i = 0; i < videoTrackCount.current; i++) {
-        let trackClips = videoClips.filter((clip) => clip.trackIndex === i);
-        let isTrackOverlapping = false;
-        trackClips.forEach((clip) => {
-          if ((startTime >= clip.startTime && startTime < clip.startTime + clip.duration) || (endTime > clip.startTime && endTime <= clip.startTime + clip.duration) || (startTime <= clip.startTime && endTime >= clip.startTime + clip.duration)) {
-            isTrackOverlapping = true;
-          }
-        });
+        let isTrackOverlapping = videoClips.some((clip) => clip.trackIndex === i && overlaps(clip))
         if (!isTrackOverlapping) {
           availableTrackIndex = i;
           break;
@@ -241,39 +234,76 @@ function App() {
       }
       let newClip = {
         title: file.name,
-        duration: duration,
-        startTime: startTime,
+        duration: clipDuration,
+        startTimeOnTimeline: startTimeOnTimeline,
+        endTimeOnTimeline: endTimeOnTimeline,
+        insideClipStartTime: insideClipStartTime,
+        insideClipEndTime: insideClipEndTime,
         file: file,
         trackIndex: availableTrackIndex
       }
 
-      if (endTime > duration) {
-        let projectDuration = endTime;
+      if (endTimeOnTimeline > duration) {
+        let projectDuration = endTimeOnTimeline;
         setDuration(projectDuration);
         console.log('Project duration updated to:', projectDuration);
       }
-
+      console.log('Dropped file:', file.name, 'at start time:', startTimeOnTimeline, 's, end time:', endTimeOnTimeline, 's, on track index:', availableTrackIndex)
       setVideoClips(prevClips => [...prevClips, newClip])
     } else if (file) {
-      console.log('duration:', duration)
-      console.log('Dropped file:', file.name, 'at start time:', startTime, 's, end time:', endTime, 's')
-      if (endTime > duration) {
-        let projectDuration = endTime;
+      console.log('duration:', clipDuration)
+      console.log('Dropped file:', file.name, 'at start time:', startTimeOnTimeline, 's, end time:', endTimeOnTimeline, 's')
+      if (endTimeOnTimeline > duration) {
+        let projectDuration = endTimeOnTimeline;
         setDuration(projectDuration)
         console.log('Project duration updated to:', projectDuration)
       }
       let newClip = {
         title: file.name,
-        duration: duration,
-        startTime: startTime,
+        duration: clipDuration,
+        startTimeOnTimeline: startTimeOnTimeline,
+        endTimeOnTimeline: endTimeOnTimeline,
+        insideClipStartTime: insideClipStartTime,
+        insideClipEndTime: insideClipEndTime,
         file: file,
         trackIndex: 0,
       }
+      console.log('Dropped file:', file.name, 'at start time:', startTimeOnTimeline, 's, end time:', endTimeOnTimeline, 's')
       setVideoClips(prevClips => [...prevClips, newClip])
     }
   }
 
-        
+  function displayFrameAtCurrentTime() {
+    let canvasSize = getCanvasSize(editCanvasRef.current)
+    if (canvasSize.width < window.innerWidth * 0.6 || canvasSize.height < window.innerHeight * 0.4) {
+      setCanvasSize(editCanvasRef.current.getContext('2d'), window.innerWidth * 0.6, window.innerHeight * 0.4)
+    }
+    if (videoClips.length === 0) return;
+    let clipToDisplay = videoClips.find((clip) => currentTime >= clip.startTimeOnTimeline && currentTime <= clip.endTimeOnTimeline)
+    let fileFromFiles = clipToDisplay ? clipToDisplay.file : null
+    if (clipToDisplay) {
+      let timeInClip = currentTime - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
+      timeInClip = timeSyncedWithFrameRate(timeInClip)
+      
+      let ctx = editCanvasRef.current.getContext('2d')
+      drawFrameOnCanvas(fileFromFiles, timeInClip, ctx)
+    } else {
+      //clear canvas if no clip is at current time
+      let ctx = editCanvasRef.current.getContext('2d')
+      ctx.clearRect(0, 0, editCanvasRef.current.width, editCanvasRef.current.height);
+    }
+  }
+
+  useEffect(() => {
+    displayFrameAtCurrentTime();
+  }, [currentTime, videoClips]);
+
+  function timeSyncedWithFrameRate(time) {
+    let frameRate = projectFrameRateRef.current
+    let leftover = time % (1 / frameRate)
+    return time - leftover
+  }
+
 
   return (
     <div className='masterContainer'>
@@ -348,10 +378,17 @@ function App() {
               <div className='videoTracksContainer'  style={{ minWidth: '90vw' }}>
                 
                 {Array.from({ length: videoTrackCount.current }, (_, index) => videoTrackCount.current - index - 1).map((trackIndex) => (
-                  <div key={trackIndex} className='videoTrack' onDrop={handleVideoDrop} onDragOver={(e) => e.preventDefault()} style={{ minHeight: '7vh', minWidth: '100%' }}>
+                  <div key={trackIndex} className='videoTrack' onDrop={handleVideoDrop} onDragOver={(e) => e.preventDefault()} style={{ minHeight: '7vh', minWidth: '100%', position: 'relative' }}>
+                    {trackIndex > 0 && <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>}
                     {videoClips.filter((clip) => clip.trackIndex === trackIndex).map((clip, clipIndex) => (
-                      <div key={clipIndex} className='videoClip' style={{ minHeight: '7vh', width: clip.duration * pixelsPerSecond, marginLeft: clip.startTime * pixelsPerSecond, backgroundColor: 'red', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                        <p>Video Clip {clip.title}</p>
+                      <div className='videoClipWrapper' key={clipIndex} style={{ position: 'absolute', left: clip.startTimeOnTimeline * pixelsPerSecond, minHeight: '7vh', width: clip.duration * pixelsPerSecond, display: 'flex', justifyContent: 'center' }} >
+                        
+                        <div key={clipIndex} className='videoClip' style={{ flex: 1, backgroundColor: 'red', position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100%', minWidth: '100%' }}>
+                          <div className='leftHandle' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
+                          <p>Video Clip {clip.title}</p>
+                          <div className='rightHandle' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
+                        </div>
+                        
                       </div>
                     ))}
                     <div className='trackDivider' style={{ height: '1px', width: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
