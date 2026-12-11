@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import './App.css'
-import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize } from './components/FrameTools.js'
+import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, getFramesOfFileForCaching, drawCachedFrameOnCanvas } from './components/FrameTools.js'
 
 function App() {
   const [testFile, setTestFile] = useState(null)
@@ -23,7 +23,9 @@ function App() {
   const audioTrackCount = useRef(1)
   const [videoClips, setVideoClips] = useState([])
   const [audioClips, setAudioClips] = useState([])
-  const projectFrameRateRef = useRef(60)
+  const projectFrameRateRef = useRef(30)
+  const framesOfFilesRef = useRef({}) //object to store frames of files in bitmap format for caching, key is file name, value is array of frames
+
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -57,8 +59,14 @@ function App() {
       
       setFileDetails(prevDetails => [...prevDetails, fileDetails])
       console.log('File details:', fileDetails)
+      let framesToCache = await getFramesOfFileForCaching(file, fileDetails.duration, fileDetails.frameRate)
+      framesOfFilesRef.current[file.name] = {
+        frameRate: fileDetails.frameRate,
+        frames: framesToCache
+      }
     }
   }
+  
 
   useEffect(() => {
     if (page !== "edit") return
@@ -280,13 +288,50 @@ function App() {
     }
     if (videoClips.length === 0) return;
     let clipToDisplay = videoClips.find((clip) => currentTime >= clip.startTimeOnTimeline && currentTime <= clip.endTimeOnTimeline)
-    let fileFromFiles = clipToDisplay ? clipToDisplay.file : null
-    if (clipToDisplay) {
-      let timeInClip = currentTime - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
-      timeInClip = timeSyncedWithFrameRate(timeInClip)
-      
+    let multipleClips = false
+    // check if multiple clips are overlapping at current time
+    let overlappingClips = videoClips.filter((clip) => currentTime >= clip.startTimeOnTimeline && currentTime <= clip.endTimeOnTimeline)
+    if (overlappingClips.length > 1) {
+      multipleClips = true
+    }
+    if (!multipleClips && clipToDisplay) {
+      let fileFromFiles = clipToDisplay ? clipToDisplay.file : null
+      if (clipToDisplay) {
+        let timeInClip = currentTime - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
+        timeInClip = timeSyncedWithFrameRate(timeInClip)
+        
+        let ctx = editCanvasRef.current.getContext('2d')
+        let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
+        console.log('framesOfFile:', framesOfFile)
+        if (framesOfFile) {
+          let frameIndex = Math.floor(timeInClip * framesOfFile.frameRate)
+          let frameToDraw = framesOfFile.frames[frameIndex]
+          drawCachedFrameOnCanvas(frameToDraw, ctx)
+        } else {
+          console.error('No cached frames found for file:', fileFromFiles.name)
+        }
+      } 
+    } else if (multipleClips) {
+      //loop trough all overlapping clips and draw from the lowest track index to the highest track index
+      let overlappingClipsSorted = overlappingClips.sort((a, b) => a.trackIndex - b.trackIndex)
       let ctx = editCanvasRef.current.getContext('2d')
-      drawFrameOnCanvas(fileFromFiles, timeInClip, ctx)
+      for (let i = 0; i < overlappingClipsSorted.length; i++) {
+        let clip = overlappingClipsSorted[i]
+        let fileFromFiles = clip ? clip.file : null
+        if (clip) {
+          let timeInClip = currentTime - clip.startTimeOnTimeline + clip.insideClipStartTime;
+          timeInClip = timeSyncedWithFrameRate(timeInClip)
+          let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
+          console.log('framesOfFile:', framesOfFile)
+          if (framesOfFile) {
+            let frameIndex = Math.floor(timeInClip * framesOfFile.frameRate)
+            let frameToDraw = framesOfFile.frames[frameIndex]
+            drawCachedFrameOnCanvas(frameToDraw, ctx)
+          } else {
+            console.log('No cached frames found for file:', fileFromFiles.name)
+          }
+        }
+      }
     } else {
       //clear canvas if no clip is at current time
       let ctx = editCanvasRef.current.getContext('2d')
