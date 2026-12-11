@@ -316,6 +316,15 @@ function App() {
           drawCachedFrameOnCanvas(frameToDraw, ctx)
         } else {
           console.error('No cached frames found for file:', fileFromFiles.name)
+          // draw text that says "The file is still loading, please wait..." on the canvas with white background
+          ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+          ctx.fillStyle = 'black';
+          ctx.font = '20px Arial';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('The file is still loading, please wait...', ctx.canvas.width / 2, ctx.canvas.height / 2);
         }
       } 
     } else if (multipleClips) {
@@ -336,6 +345,15 @@ function App() {
             drawCachedFrameOnCanvas(frameToDraw, ctx)
           } else {
             console.log('No cached frames found for file:', fileFromFiles.name)
+            // draw text that says "The file is still loading, please wait..." on the canvas with white background
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.fillStyle = 'black';
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('The file is still loading, please wait...', ctx.canvas.width / 2, ctx.canvas.height / 2);
           }
         }
       }
