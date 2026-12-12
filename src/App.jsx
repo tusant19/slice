@@ -37,6 +37,7 @@ function App() {
   const isDraggingClipRef = useRef(false)
   const clipDragStartXRef = useRef(0)
   const draggedClipIndexRef = useRef(null)
+  const timerForClipMovingRef = useRef(0)
 
   function handleTestFileChange(event) {
     let file = event.target.files[0]
@@ -87,6 +88,10 @@ function App() {
       if (canvas) drawFrameOnCanvas(file, 0, canvas.getContext('2d'))
     })
   }, [fileDetails, page])
+
+  useEffect(() => {
+    setDuration(Math.max(window.innerWidth * 0.9 / pixelsPerSecond, ...videoClips.map(clip => clip.endTimeOnTimeline)))
+  }, [videoClips, pixelsPerSecond])
 
   useEffect(() => {
     window.setInterval(() => {
@@ -486,6 +491,14 @@ function App() {
   // and if mouse is down and moving update the clips start time by the amount it moved
   // and update the clips end time by the same amount
   useEffect(() => {
+
+
+    let timer = setInterval(() => {
+      if (isDraggingClipRef.current) {
+        timerForClipMovingRef.current += 20
+      }
+    }, 20)
+
     const handleMouseDown = (event) => {
       let target = event.target
       let clipWrapper = target.closest('.videoClipWrapper')
@@ -499,7 +512,8 @@ function App() {
     }
 
     const handleMouseMove = (event) => {
-      if (isDraggingClipRef.current) {
+      if (isDraggingClipRef.current && timerForClipMovingRef.current >= 40) {
+        timerForClipMovingRef.current = 0
         let timeLineScrollLeft = getTimelineScrollLeft()
         let dragDeltaX = event.clientX + timeLineScrollLeft - clipDragStartXRef.current
 
@@ -515,6 +529,25 @@ function App() {
                   newStartTime = 0
                   newEndTime = newStartTime + (clip.endTimeOnTimeline - clip.startTimeOnTimeline)
                 }
+                // scroll the timeline so that the the start or end of the clip fits into view depending on movement direction
+                if (dragDeltaTime < 0) {
+                  //moving left, check if start of clip is out of view
+                  if (newStartTime * pixelsPerSecond < timeLineScrollLeft) {
+                    let innerTracksContainer = document.querySelector('.innerTracksContainer')
+                    if (innerTracksContainer) {
+                      innerTracksContainer.scrollLeft = newStartTime * pixelsPerSecond
+                    }
+                  }
+                } else {
+                  //moving right, check if end of clip is out of view
+                  if (newEndTime * pixelsPerSecond > timeLineScrollLeft + window.innerWidth * 0.9) {
+                    let innerTracksContainer = document.querySelector('.innerTracksContainer')
+                    if (innerTracksContainer) {
+                      innerTracksContainer.scrollLeft = newEndTime * pixelsPerSecond - window.innerWidth * 0.9
+                    }
+                  }
+                }
+                  
                 return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime }
               }
               return clip
@@ -539,6 +572,7 @@ function App() {
       document.removeEventListener('mousedown', handleMouseDown)
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
+      clearInterval(timer)
     }
   }, [isDraggingClipRef.current, clipDragStartXRef.current, pixelsPerSecond])
 

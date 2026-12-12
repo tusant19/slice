@@ -1,7 +1,6 @@
 import { Input, ALL_FORMATS, BlobSource, VideoSampleSink, EncodedPacketSink } from 'mediabunny'
 
 
-//deprecated
 async function drawFrameOnCanvas(file, timeStamp, ctx) {
     const input = new Input({
         formats: ALL_FORMATS,
@@ -167,10 +166,63 @@ async function getFramesOfFileForCaching(file, duration, frameRate) {
     return frames;
 }
 
-async function drawCachedFrameOnCanvas (frame, ctx) {
+async function drawCachedFrameOnCanvas (frame, ctx, bgColor ) {
+    //draw black base
+    ctx.fillStyle = bgColor || 'black';
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    //get offsets and sizes needed to fit the frame into the canvas dimensions (centered)
+    let getDrawingOffsets = fitToAspectRatio(frame.width, frame.height, ctx.canvas.width, ctx.canvas.height);
+    //draw the frame on the canvas
     if (frame) {
-        ctx.drawImage(frame, 0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.drawImage(frame, getDrawingOffsets.x, getDrawingOffsets.y, getDrawingOffsets.width, getDrawingOffsets.height);
     }
 };
+
+function fitToAspectRatio(srcClipWidth, srcClipHeight, projectWidth, ProjectHeight) {
+    //get offsets and sizes needed to fit the src clip into the project dimensions (centered)
+    let srcAspectRatio = srcClipWidth / srcClipHeight;
+    let projectAspectRatio = projectWidth / ProjectHeight;
+    let drawWidth, drawHeight, offsetX, offsetY;
+    let srcWidth = srcClipWidth;
+    let srcHeight = srcClipHeight;
+    let isOverFlowing = false;
+    let tryCount = 0;
+    //scale the source clip to fit the project dimensions while maintaining aspect ratio
+    if (srcWidth > projectWidth || srcHeight > ProjectHeight) {
+        isOverFlowing = true;
+    } 
+    while (isOverFlowing) {
+        if (srcWidth > projectWidth) {
+            srcWidth = projectWidth;
+            srcHeight = srcWidth / srcAspectRatio;
+        }
+        if (srcHeight > ProjectHeight) {
+            srcHeight = ProjectHeight;
+            srcWidth = srcHeight * srcAspectRatio;
+        }
+        if (srcWidth <= projectWidth && srcHeight <= ProjectHeight) {
+            isOverFlowing = false;
+        } else {
+            tryCount++;
+            if (tryCount > 2) {
+                console.error('Could not fit source clip into project dimensions');
+                break;
+            }
+        }
+    }
+
+    if (srcAspectRatio > projectAspectRatio) {
+        // Source is wider than project, so we need to crop the width
+        drawWidth = projectWidth;
+        drawHeight = projectWidth / srcAspectRatio;
+    } else {
+        // Source is taller than project, so we need to crop the height
+        drawWidth = ProjectHeight * srcAspectRatio;
+        drawHeight = ProjectHeight;
+    }
+    offsetX = (projectWidth - drawWidth) / 2;
+    offsetY = (ProjectHeight - drawHeight) / 2;
+    return { width: drawWidth, height: drawHeight, x: offsetX, y: offsetY };
+}
 
 export { drawFrameOnCanvas, setCanvasSize, getCanvasSize, getFileDetails, getFramesOfFileForCaching, drawCachedFrameOnCanvas };
