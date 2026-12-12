@@ -643,6 +643,32 @@ function App() {
     }
   }
 
+  function handleCutVideoClip() {
+    //check if a clip is selected
+    if (selectedClipRef.current === null) {
+      console.log('No clip selected to cut')
+      return
+    }
+    let clipToCut = videoClips[selectedClipRef.current]
+    let cutTime = currentTimeRef.current
+    //check if cut time is within the clip
+    if (cutTime <= clipToCut.startTimeOnTimeline || cutTime >= clipToCut.endTimeOnTimeline) {
+      console.log('Cut time is outside of the selected clip')
+      return
+    }
+    //calculate new clips
+    let firstClip = { ...clipToCut, endTimeOnTimeline: cutTime, duration: cutTime - clipToCut.startTimeOnTimeline, insideClipEndTime: clipToCut.insideClipStartTime + (cutTime - clipToCut.startTimeOnTimeline) }
+    let secondClip = { ...clipToCut, startTimeOnTimeline: cutTime, duration: clipToCut.endTimeOnTimeline - cutTime, insideClipStartTime: clipToCut.insideClipStartTime + (cutTime - clipToCut.startTimeOnTimeline) }
+    //replace the original clip with the two new clips
+    setVideoClips(prevClips => {
+      let newClips = [...prevClips]
+      newClips.splice(selectedClipRef.current, 1, firstClip, secondClip)
+      return newClips
+    })
+    //deselect the clip
+    selectedClipRef.current = null
+  }
+
   return (
     <div className='masterContainer'>
       {page === "test" &&
@@ -687,6 +713,7 @@ function App() {
             <button onClick={handlePause}>Pause</button>
             <button onClick={() => { videoTrackCount.current += 1; setVideoTrackCountState(videoTrackCount.current) }}>+ Video Track</button>
             <button onClick={() => { audioTrackCount.current += 1; setAudioTrackCountState(audioTrackCount.current) }}>+ Audio Track</button>
+            <button onClick={handleCutVideoClip}>Cut</button>
           </div>
           <div className='timelineContainer' draggable={false}>
             <div className='timelineTimeContainer' draggable={false} style={{ gridRow: '1', gridColumn: '1 / -1', width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
