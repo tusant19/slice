@@ -283,6 +283,8 @@ function App() {
         file: file,
         trackIndex: availableTrackIndex,
         type: 'video',
+        expandableLeft: false,
+        expandableRight: false,
       }
 
       if (endTimeOnTimeline > duration) {
@@ -311,6 +313,8 @@ function App() {
         file: file,
         trackIndex: 0,
         type: 'video',
+        expandableLeft: false,
+        expandableRight: false,
       }
       console.log('Dropped file:', file.name, 'at start time:', startTimeOnTimeline, 's, end time:', endTimeOnTimeline, 's')
       setVideoClips(prevClips => [...prevClips, newClip])
@@ -719,6 +723,7 @@ function App() {
         let dragDeltaX = event.clientX - adjustingClipStartXRef.current
         let dragDeltaTime = dragDeltaX / pixelsPerSecond
         let timeWithoutLeftover = timeSyncedWithFrameRate(dragDeltaTime)
+        if (timeWithoutLeftover === 0) return
         setVideoClips(prevClips => {
           return prevClips.map((clip, index) => {
             if (index === adjustingClipIndexRef.current) {
@@ -727,17 +732,31 @@ function App() {
               let newInsideClipStartTime = clip.insideClipStartTime
               let newInsideClipEndTime = clip.insideClipEndTime
               let minDuration = 1 / projectFrameRateRef.current
+              let expandableLeft = clip.expandableLeft
+              let expandableRight = clip.expandableRight
               if (clipHandleRef.current === 'left') {
                 let delta = Math.min(clip.duration - minDuration, Math.max(-Math.min(clip.startTimeOnTimeline, clip.insideClipStartTime), timeWithoutLeftover))
                 newStartTime += delta
                 newInsideClipStartTime += delta
+                if (newInsideClipStartTime > 0) {
+                  expandableLeft = true;
+                  console.log('Clip is expandable on the left side' + newInsideClipStartTime + ' > 0')
+                } else {
+                  expandableLeft = false;
+                }
               } else if (clipHandleRef.current === 'right') {
                 let maxDelta = (clip.sourceDuration || clip.insideClipEndTime) - clip.insideClipEndTime
                 let delta = Math.max(minDuration - clip.duration, Math.min(maxDelta, timeWithoutLeftover))
                 newEndTime += delta
                 newInsideClipEndTime += delta
+                if (newInsideClipEndTime < (clip.sourceDuration)) {
+                  expandableRight = true;
+                  console.log('Clip is expandable on the right side' + newInsideClipEndTime + ' < ' + (clip.sourceDuration))
+                } else {
+                  expandableRight = false;
+                }
               }
-              return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime, duration: newEndTime - newStartTime, insideClipStartTime: newInsideClipStartTime, insideClipEndTime: newInsideClipEndTime }
+              return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime, duration: newEndTime - newStartTime, insideClipStartTime: newInsideClipStartTime, insideClipEndTime: newInsideClipEndTime, expandableLeft: expandableLeft, expandableRight: expandableRight}
             }
             return clip
           })
@@ -824,7 +843,7 @@ function App() {
               ))}
             </div>
           </div>
-          <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '80%', minWidth: '100%', pointerEvents: 'none' }}>
+          <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '80%', minWidth: '100%', pointerEvents: 'none', zIndex: '1100' }}>
               <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '1101', pointerEvents: 'auto' }}></div>
               <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto', zIndex: '1100' }}></div> 
           </div>
@@ -854,6 +873,12 @@ function App() {
                           {clipCanvasHandler(clip, clipIndex)}
                           <div className='clipHandle rightHandle' data-clip-index={videoClips.indexOf(clip)} data-handle='right' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
                           <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 1 }}></div>
+                          {clip.expandableLeft && (
+                            <div className='canExpandLeftEffect' style={{ position: 'absolute', left: 6, top: 0, width: '1vw', height: '100%', pointerEvents: 'none', zIndex: 1 }}></div>
+                          )}
+                          {clip.expandableRight && (
+                            <div className='canExpandRightEffect' style={{ position: 'absolute', right: 6, top: 0, width: '1vw', height: '100%', pointerEvents: 'none', zIndex: 1 }}></div>
+                          )}
                         </div>
                         
                       </div>

@@ -8,6 +8,7 @@
     --text-light-2: #dddddd;
     --timeline-bar-color-gray: #525252;
     --timeline-bar-color-gray2: #6e6e6e;
+    --highlight-light-blue: #4a90e2;
 }
 
 .masterContainer {
@@ -154,4 +155,12 @@
     overflow-y: auto;
     align-items: flex-start;
     align-content: flex-start;
+}
+
+.canExpandLeftEffect {
+    background: linear-gradient(90deg, var(--highlight-light-blue) 0%, transparent 100%);
+}
+
+.canExpandRightEffect {
+    background: linear-gradient(270deg, var(--highlight-light-blue) 0%, transparent 100%);
 }
