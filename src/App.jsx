@@ -43,6 +43,11 @@ function App() {
   const didDragClipRef = useRef(false)
   const videoClipRefs = useRef([])
 
+  const isAdjustingClipRef = useRef(false)
+  const adjustingClipStartXRef = useRef(0)
+  const adjustingClipIndexRef = useRef(null)
+  const clipHandleRef = useRef(null)
+
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -270,6 +275,7 @@ function App() {
       let newClip = {
         title: file.name,
         duration: clipDuration,
+        sourceDuration: clipDuration,
         startTimeOnTimeline: startTimeOnTimeline,
         endTimeOnTimeline: endTimeOnTimeline,
         insideClipStartTime: insideClipStartTime,
@@ -297,6 +303,7 @@ function App() {
       let newClip = {
         title: file.name,
         duration: clipDuration,
+        sourceDuration: clipDuration,
         startTimeOnTimeline: startTimeOnTimeline,
         endTimeOnTimeline: endTimeOnTimeline,
         insideClipStartTime: insideClipStartTime,
@@ -510,6 +517,7 @@ function App() {
 
     const handleMouseDown = (event) => {
       let target = event.target
+      if (!target.closest('.clipCanvasWrapper')) return
       let clipWrapper = target.closest('.videoClipWrapper')
       if (clipWrapper !== null) {
         console.log('Mouse down event:', event)
@@ -691,6 +699,72 @@ function App() {
     }
   }, [selectedClipRef.current])
 
+  //monitor for clip handle dragging and resize the clip accordingly
+  useEffect(() => {
+    const handleMouseDown = (event) => {
+      let target = event.target
+      let clipHandle = target.closest('.clipHandle')
+      if (clipHandle !== null) {
+        didDragClipRef.current = true
+        isAdjustingClipRef.current = true
+        adjustingClipStartXRef.current = event.clientX
+        adjustingClipIndexRef.current = Number(clipHandle.dataset.clipIndex)
+        console.log('clipHandle:', clipHandle.dataset.handle)
+        clipHandleRef.current = clipHandle.dataset.handle
+      }
+    }
+
+    const handleMouseMove = (event) => {
+      if (isAdjustingClipRef.current && adjustingClipIndexRef.current !== null) {
+        let dragDeltaX = event.clientX - adjustingClipStartXRef.current
+        let dragDeltaTime = dragDeltaX / pixelsPerSecond
+        let timeWithoutLeftover = timeSyncedWithFrameRate(dragDeltaTime)
+        setVideoClips(prevClips => {
+          return prevClips.map((clip, index) => {
+            if (index === adjustingClipIndexRef.current) {
+              let newStartTime = clip.startTimeOnTimeline
+              let newEndTime = clip.endTimeOnTimeline
+              let newInsideClipStartTime = clip.insideClipStartTime
+              let newInsideClipEndTime = clip.insideClipEndTime
+              let minDuration = 1 / projectFrameRateRef.current
+              if (clipHandleRef.current === 'left') {
+                let delta = Math.min(clip.duration - minDuration, Math.max(-Math.min(clip.startTimeOnTimeline, clip.insideClipStartTime), timeWithoutLeftover))
+                newStartTime += delta
+                newInsideClipStartTime += delta
+              } else if (clipHandleRef.current === 'right') {
+                let maxDelta = (clip.sourceDuration || clip.insideClipEndTime) - clip.insideClipEndTime
+                let delta = Math.max(minDuration - clip.duration, Math.min(maxDelta, timeWithoutLeftover))
+                newEndTime += delta
+                newInsideClipEndTime += delta
+              }
+              return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime, duration: newEndTime - newStartTime, insideClipStartTime: newInsideClipStartTime, insideClipEndTime: newInsideClipEndTime }
+            }
+            return clip
+          })
+        })
+        adjustingClipStartXRef.current = event.clientX
+      }
+    }
+
+    const handleMouseUp = (event) => {
+      if (isAdjustingClipRef.current) {
+        isAdjustingClipRef.current = false
+        adjustingClipIndexRef.current = null
+        clipHandleRef.current = null
+      }
+    }
+
+    document.addEventListener('mousedown', handleMouseDown)
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown)
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [pixelsPerSecond])
+
   return (
     <div className='masterContainer'>
       {page === "test" &&
@@ -776,9 +850,9 @@ function App() {
                       <div className='videoClipWrapper' ref={(el) => videoClipRefs.current[videoClips.indexOf(clip)] = el} key={clipIndex} data-clip-index={videoClips.indexOf(clip)} onClick={(e) => handleClipClick(e, clip)} style={{ position: 'absolute', left: clip.startTimeOnTimeline * pixelsPerSecond, height: '100%', width: clip.duration * pixelsPerSecond, display: 'flex', justifyContent: 'center' }} >
                         
                         <div key={clipIndex} className='videoClip' style={{ flex: 1, backgroundColor: 'red', position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100%', minWidth: '100%' }}>
-                          <div className='leftHandle' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
+                          <div className='clipHandle leftHandle' data-clip-index={videoClips.indexOf(clip)} data-handle='left' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
                           {clipCanvasHandler(clip, clipIndex)}
-                          <div className='rightHandle' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
+                          <div className='clipHandle rightHandle' data-clip-index={videoClips.indexOf(clip)} data-handle='right' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
                           <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 1 }}></div>
                         </div>
                         
