@@ -39,6 +39,10 @@ function App() {
   const draggedClipIndexRef = useRef(null)
   const timerForClipMovingRef = useRef(0)
 
+  const selectedClipRef = useRef(null)
+  const didDragClipRef = useRef(false)
+  const videoClipRefs = useRef([])
+
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -271,7 +275,8 @@ function App() {
         insideClipStartTime: insideClipStartTime,
         insideClipEndTime: insideClipEndTime,
         file: file,
-        trackIndex: availableTrackIndex
+        trackIndex: availableTrackIndex,
+        type: 'video',
       }
 
       if (endTimeOnTimeline > duration) {
@@ -298,6 +303,7 @@ function App() {
         insideClipEndTime: insideClipEndTime,
         file: file,
         trackIndex: 0,
+        type: 'video',
       }
       console.log('Dropped file:', file.name, 'at start time:', startTimeOnTimeline, 's, end time:', endTimeOnTimeline, 's')
       setVideoClips(prevClips => [...prevClips, newClip])
@@ -400,12 +406,16 @@ function App() {
       // if playhead near the right edge of the timeline and scroll available scroll the timeline to the right
       let offsetX = window.innerWidth * 0.1
       let playHeadPosition = currentTimeRef.current * pixelsPerSecond - timelineScrollLeft
-      console.log('playHeadPosition:', playHeadPosition, 'timelineScrollLeft:', timelineScrollLeft, 'currentTime:', currentTimeRef.current)
+      // console.log('playHeadPosition:', playHeadPosition, 'timelineScrollLeft:', timelineScrollLeft, 'currentTime:', currentTimeRef.current)
       if (playHeadPosition >= window.innerWidth - offsetX - 50) {
         const innerTracksContainer = document.querySelector('.innerTracksContainer')
         if (innerTracksContainer && innerTracksContainer.scrollLeft < innerTracksContainer.scrollWidth - innerTracksContainer.clientWidth) {
           innerTracksContainer.scrollLeft += 10
         }
+      }
+      // if at the end of the timeline, stop playing
+      if (currentTimeRef.current >= duration) {
+        handlePause()
       }
     }, 1000 / projectFrameRateRef.current / 2)
   }
@@ -492,7 +502,6 @@ function App() {
   // and update the clips end time by the same amount
   useEffect(() => {
 
-
     let timer = setInterval(() => {
       if (isDraggingClipRef.current) {
         timerForClipMovingRef.current += 20
@@ -505,6 +514,7 @@ function App() {
       if (clipWrapper !== null) {
         console.log('Mouse down event:', event)
         isDraggingClipRef.current = true
+        didDragClipRef.current = false
         draggedClipIndexRef.current = Number(clipWrapper.dataset.clipIndex)
         let timeLineScrollLeft = getTimelineScrollLeft()
         clipDragStartXRef.current = event.clientX + timeLineScrollLeft
@@ -518,6 +528,12 @@ function App() {
         let dragDeltaX = event.clientX + timeLineScrollLeft - clipDragStartXRef.current
 
         let dragDeltaTime = dragDeltaX / pixelsPerSecond
+        if (dragDeltaX !== 0 && !didDragClipRef.current) {
+          if (selectedClipRef.current !== null) videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+          selectedClipRef.current = draggedClipIndexRef.current
+          videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'block'
+          didDragClipRef.current = true
+        }
         setVideoClips(prevClips => {
           return prevClips.map((clip, index) => {
               if (index === draggedClipIndexRef.current) {
@@ -576,6 +592,57 @@ function App() {
     }
   }, [isDraggingClipRef.current, clipDragStartXRef.current, pixelsPerSecond])
 
+  //handle clip selection and deselection
+  function handleClipClick(event, clip) {
+    if (didDragClipRef.current) {
+      didDragClipRef.current = false
+      return
+    }
+    //check clip type
+    if (clip.type === 'video') {
+      //clip is video
+      handleVideoClipClick(clip)
+    } else if (clip.type === 'audio') {
+      //clip is audio
+    } else {
+      console.error('Unknown clip type:', clip.type)
+    }
+  }
+
+  function handleVideoClipClick(clip) {
+    console.log('Video clip clicked:', clip.title)
+    let indexOfGivenClip = videoClips.indexOf(clip)
+    if (selectedClipRef.current === indexOfGivenClip) {
+      //remove highlight
+      let clipIndex = selectedClipRef.current
+      console.log('Deselecting clip at index:', clipIndex)
+      videoClipRefs.current[clipIndex].querySelector('.clipSelectionBorder').style.display = 'none'
+      console.log(videoClipRefs.current)
+      //deselect clip
+      selectedClipRef.current = null
+    } else if (selectedClipRef.current !== indexOfGivenClip && selectedClipRef.current !== null) {
+      console.log('selectedClipRef.current:', selectedClipRef.current, 'indexOfGivenClip:', indexOfGivenClip)
+      //deselect previous clip (and dehighlight ofc) and select new clip
+      let previousClipIndex = selectedClipRef.current
+      console.log('Deselecting previous clip at index:', previousClipIndex)
+      console.log(videoClipRefs.current)
+      videoClipRefs.current[previousClipIndex].querySelector('.clipSelectionBorder').style.display = 'none'
+      let clipIndex = indexOfGivenClip
+      selectedClipRef.current = indexOfGivenClip
+      videoClipRefs.current[clipIndex].querySelector('.clipSelectionBorder').style.display = 'block'
+      console.log('Selecting new clip at index:', clipIndex)
+    } else if (indexOfGivenClip !== -1) {
+      //select clip
+      selectedClipRef.current = indexOfGivenClip
+      //highlight the selected clip in the timeline
+      let clipIndex = selectedClipRef.current
+      console.log('Selecting clip at index:', clipIndex)
+      videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'block'
+    } else {
+      console.log('Clip not found in videoClips array:', clip)
+    }
+  }
+
   return (
     <div className='masterContainer'>
       {page === "test" &&
@@ -621,48 +688,49 @@ function App() {
             <button onClick={() => { videoTrackCount.current += 1; setVideoTrackCountState(videoTrackCount.current) }}>+ Video Track</button>
             <button onClick={() => { audioTrackCount.current += 1; setAudioTrackCountState(audioTrackCount.current) }}>+ Audio Track</button>
           </div>
-          <div className='timelineContainer'>
-            <div className='timelineTimeContainer' style={{ gridRow: '1', gridColumn: '1 / -1', width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
+          <div className='timelineContainer' draggable={false}>
+            <div className='timelineTimeContainer' draggable={false} style={{ gridRow: '1', gridColumn: '1 / -1', width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
             <p style={{ margin: '5px' }}> {Math.trunc(currentTimeState)}s:{(currentTimeState * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
           </div>
-          <div className='timelineSecondsBar' style={{ gridRow: '2', gridColumn: '2', overflow: 'hidden' }} onMouseDown={handleTimelineClick}>
-            <div className='timelineSecondsContent' style={{ position: 'relative', left: -timelineScrollLeft, width: duration * pixelsPerSecond, height: '100%' }}>
+          <div className='timelineSecondsBar' draggable={false} style={{ gridRow: '2', gridColumn: '2', overflow: 'hidden' }} onMouseDown={handleTimelineClick}>
+            <div className='timelineSecondsContent' draggable={false} style={{ position: 'relative', left: -timelineScrollLeft, width: duration * pixelsPerSecond, height: '100%' }}>
               {Array.from({ length: Math.ceil(duration) }, (_, i) => (
-                <div key={i} className='timelineSecond' style={{ position: 'absolute', left: `${i * pixelsPerSecond}px` }}>
+                <div key={i} className='timelineSecond' draggable={false} style={{ position: 'absolute', left: `${i * pixelsPerSecond}px`, WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none', userSelect: 'none' }}>
                   {i}
                 </div>
               ))}
             </div>
           </div>
           <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '80%', minWidth: '100%', pointerEvents: 'none' }}>
-              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10', pointerEvents: 'auto' }}></div>
-              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto' }}></div> 
+              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '1101', pointerEvents: 'auto' }}></div>
+              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto', zIndex: '1100' }}></div> 
           </div>
           <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '100%', width: '100%', maxHeight: '40vh', overflowX: 'hidden', overflowY: 'auto' }}>
             <div className='trackNamesContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '10vw', borderRight: '1px solid var(--border-dark-2)' }}>
               {Array.from({ length: videoTrackCountState }, (_, index) => videoTrackCount.current - index - 1).map((trackIndex) => (
                 <div key={trackIndex} className='videoTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
-                  <p>Video Track {trackIndex + 1}</p>
+                  <p style={{ WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none', userSelect: 'none' }}>Video Track {trackIndex + 1}</p>
                 </div>
               ))}
               {Array.from({ length: audioTrackCountState }, (_, index) => (
                 <div key={index} className='audioTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
-                  <p>Audio Track {index + 1}</p>
+                  <p style={{ WebkitUserSelect: 'none', MozUserSelect: 'none', msUserSelect: 'none', userSelect: 'none' }}>Audio Track {index + 1}</p>
                 </div>
               ))}
             </div>
             <div className='innerTracksContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '90vw' , overflowX: 'auto', overflowY: 'visible', position: 'relative'}}>
-              <div className='videoTracksContainer'  style={{ minWidth: '90vw' }}>
+              <div className='videoTracksContainer'  style={{ minWidth: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond) }}>
                 
                 {Array.from({ length: videoTrackCountState }, (_, index) => videoTrackCountState - index - 1).map((trackIndex) => (
-                  <div key={trackIndex} className='videoTrack' onDrop={handleVideoDrop} onDragOver={(e) => e.preventDefault()} style={{ minHeight: '7vh', minWidth: '100%', position: 'relative' }}>
+                  <div key={trackIndex} className='videoTrack' onDrop={handleVideoDrop} onDragOver={(e) => e.preventDefault()} style={{ height: '7vh', minWidth: '100%', position: 'relative' }}>
                     {videoClips.filter((clip) => clip.trackIndex === trackIndex).map((clip, clipIndex) => (
-                      <div className='videoClipWrapper' key={clipIndex} data-clip-index={videoClips.indexOf(clip)} style={{ position: 'absolute', left: clip.startTimeOnTimeline * pixelsPerSecond, minHeight: '7vh', width: clip.duration * pixelsPerSecond, display: 'flex', justifyContent: 'center' }} >
+                      <div className='videoClipWrapper' ref={(el) => videoClipRefs.current[videoClips.indexOf(clip)] = el} key={clipIndex} data-clip-index={videoClips.indexOf(clip)} onClick={(e) => handleClipClick(e, clip)} style={{ position: 'absolute', left: clip.startTimeOnTimeline * pixelsPerSecond, height: '100%', width: clip.duration * pixelsPerSecond, display: 'flex', justifyContent: 'center' }} >
                         
                         <div key={clipIndex} className='videoClip' style={{ flex: 1, backgroundColor: 'red', position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100%', minWidth: '100%' }}>
                           <div className='leftHandle' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
                           {clipCanvasHandler(clip, clipIndex)}
                           <div className='rightHandle' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
+                          <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 1 }}></div>
                         </div>
                         
                       </div>
@@ -672,7 +740,7 @@ function App() {
                   
                 ))}
               </div>
-              <div className='audioTracksContainer' style={{ minWidth: '90vw' }}>
+              <div className='audioTracksContainer' style={{ minWidth: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond) }}>
                 
                 {Array.from({ length: audioTrackCountState }, (_, index) => (
                   <div key={index} className='audioTrack' style={{ minHeight: '7vh', minWidth: '100%' }}>

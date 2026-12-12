@@ -150,6 +150,7 @@ async function getFramesOfFileForCaching(file, duration, frameRate) {
     console.log('Caching frames for file:', file.name);
     console.log('Duration:', duration, 'seconds');
     console.log('Frame rate:', frameRate, 'fps');
+    let processStartTime = performance.now();
     const timestamps = [];
     for (let i = 0; i < duration; i += 1 / frameRate) {
         timestamps.push(i);
@@ -163,12 +164,19 @@ async function getFramesOfFileForCaching(file, duration, frameRate) {
             frames.push(frame);
         }
     }
+    let processEndTime = performance.now();
+    console.log(`Caching frames took ${processEndTime - processStartTime} milliseconds`);
     return frames;
 }
 
 async function drawCachedFrameOnCanvas (frame, ctx, bgColor ) {
+    if (!ctx || !frame) {
+        //TO FIX: last few frames of video are not being drawn on canvas
+        return;
+    }
     //draw black base
-    ctx.fillStyle = bgColor || 'black';
+    let colorForBg = bgColor || 'black';
+    ctx.fillStyle = colorForBg;
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     //get offsets and sizes needed to fit the frame into the canvas dimensions (centered)
     let getDrawingOffsets = fitToAspectRatio(frame.width, frame.height, ctx.canvas.width, ctx.canvas.height);
