@@ -1,4 +1,4 @@
-import { Input, ALL_FORMATS, BlobSource, VideoSampleSink } from 'mediabunny'
+import { Input, ALL_FORMATS, BlobSource, VideoSampleSink, EncodedPacketSink } from 'mediabunny'
 
 
 //deprecated
@@ -46,6 +46,59 @@ async function getFrameBitmapAtTimestamp(file, timestamp) {
         }
     }
     return bitmap;
+}
+
+async function getFramesBitmapsForFileUsingWebCodecs(file, duration, frameRate) {
+    // use webcodecs to get the frames faster than mediabunny
+    console.log('Getting frames bitmaps for file using WebCodecs:', file.name);
+    console.log('Duration:', duration, 'seconds');
+    console.log('Frame rate:', frameRate, 'fps');
+    const timestamps = [];
+    for (let i = 0; i < duration; i += 1 / frameRate) {
+        timestamps.push(i);
+    }
+    const frames = [];
+    const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BlobSource(file),
+    });
+
+    const videoTrack = await input.getPrimaryVideoTrack();
+    let sink = new EncodedPacketSink(videoTrack);
+    let decoderError = null;
+    let wakeForDequeue = null;
+    const bitmapPromises = [];
+    const decoder = new VideoDecoder({
+        output: (frame) => {
+            const index = frames.length;
+            frames.push(null);
+            bitmapPromises.push(createImageBitmap(frame).then(bitmap => { frames[index] = bitmap; }).finally(() => frame.close()));
+        },
+        error: (error) => {
+            console.error('VideoDecoder error:', error);
+            decoderError = error;
+            wakeForDequeue?.();
+        },
+    });
+    decoder.addEventListener('dequeue', () => wakeForDequeue?.());
+
+    let config = await videoTrack.getDecoderConfig();
+    decoder.configure(config);
+
+    for await (let packet of sink.packets()) {
+        while (decoder.decodeQueueSize > 5) {
+            if (decoderError) throw decoderError;
+            await new Promise(resolve => { wakeForDequeue = resolve; });
+            wakeForDequeue = null;
+        }
+        if (decoderError) throw decoderError;
+        decoder.decode(packet.toEncodedVideoChunk())
+    }
+    await decoder.flush();
+    decoder.close();
+    console.log("got em frames")
+    await Promise.all(bitmapPromises);
+    return frames;
 }
 
 async function getFileDetails(file, ctx) {
@@ -103,8 +156,13 @@ async function getFramesOfFileForCaching(file, duration, frameRate) {
         timestamps.push(i);
     }
     const frames = [];
-    for (const timestamp of timestamps) {
-        frames.push(await getFrameBitmapAtTimestamp(file, timestamp));
+    if (timestamps.length >= 2) {
+        frames.push(...(await getFramesBitmapsForFileUsingWebCodecs(file, duration, frameRate)));
+    } else if (timestamps.length === 1) {
+        const frame = await getFrameBitmapAtTimestamp(file, timestamps[0]);
+        if (frame) {
+            frames.push(frame);
+        }
     }
     return frames;
 }
