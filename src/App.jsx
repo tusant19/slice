@@ -36,6 +36,7 @@ function App() {
 
   const isDraggingClipRef = useRef(false)
   const clipDragStartXRef = useRef(0)
+  const clipDragStartYRef = useRef(0)
   const draggedClipIndexRef = useRef(null)
   const timerForClipMovingRef = useRef(0)
 
@@ -530,6 +531,7 @@ function App() {
         draggedClipIndexRef.current = Number(clipWrapper.dataset.clipIndex)
         let timeLineScrollLeft = getTimelineScrollLeft()
         clipDragStartXRef.current = event.clientX + timeLineScrollLeft
+        clipDragStartYRef.current = event.clientY
       }
     }
 
@@ -537,6 +539,7 @@ function App() {
       if (isDraggingClipRef.current && timerForClipMovingRef.current >= 40) {
         timerForClipMovingRef.current = 0
         let timeLineScrollLeft = getTimelineScrollLeft()
+        let dragDeltaY = event.clientY - clipDragStartYRef.current
         let dragDeltaX = event.clientX + timeLineScrollLeft - clipDragStartXRef.current
 
         let dragDeltaTime = dragDeltaX / pixelsPerSecond
@@ -582,6 +585,57 @@ function App() {
           })
         })
         clipDragStartXRef.current = event.clientX + timeLineScrollLeft
+
+        // if the clip is dragged too far up or down consider moving to another track
+        console.log('dragDeltaY:', dragDeltaY, 'window.innerHeight * 0.06:', window.innerHeight * 0.06)
+        if (dragDeltaY > window.innerHeight * 0.06 || dragDeltaY < -window.innerHeight * 0.06) {
+          // check if there is a track above or below to move to
+          if (dragDeltaY > 0) {
+            // moving down, check if there is a track below
+            let currentTrackIndex = videoClips[draggedClipIndexRef.current].trackIndex
+            if (currentTrackIndex > 0) {
+              // move clip to track below
+              setVideoClips(prevClips => {
+                return prevClips.map((clip, index) => {
+                  if (index === draggedClipIndexRef.current) {
+                    return { ...clip, trackIndex: currentTrackIndex - 1 }
+                  }
+                  return clip
+                })
+              })
+              clipDragStartYRef.current = event.clientY
+            }
+          } else {
+            // moving up, check if there is a track above
+            let currentTrackIndex = videoClips[draggedClipIndexRef.current].trackIndex
+            if (currentTrackIndex < videoTrackCount.current - 1) {
+              // move clip to track above
+              setVideoClips(prevClips => {
+                return prevClips.map((clip, index) => {
+                  if (index === draggedClipIndexRef.current) {
+                    return { ...clip, trackIndex: currentTrackIndex + 1 }
+                  }
+                  return clip
+                })
+              })
+              clipDragStartYRef.current = event.clientY
+            }
+            // if there is no track above, add a new track above and move the clip to it
+            if (currentTrackIndex === videoTrackCount.current - 1) {
+              videoTrackCount.current += 1
+              setVideoTrackCountState(videoTrackCount.current)
+              setVideoClips(prevClips => {
+                return prevClips.map((clip, index) => {
+                  if (index === draggedClipIndexRef.current) {
+                    return { ...clip, trackIndex: videoTrackCount.current - 1 }
+                  }
+                  return clip
+                })
+              })
+              clipDragStartYRef.current = event.clientY
+            }
+          }
+        }
       }
     }
 
