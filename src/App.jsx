@@ -669,6 +669,28 @@ function App() {
     selectedClipRef.current = null
   }
 
+  //monitor for click on timeline to deselect clip if clicked outside of any clip
+  useEffect(() => {
+    const handleTimelineClick = (event) => {
+      let target = event.target
+      if (!target.closest('.videoClipWrapper')) {
+        //deselect clip
+        if (selectedClipRef.current !== null) {
+          let clipIndex = selectedClipRef.current
+          console.log('Deselecting clip at index:', clipIndex)
+          videoClipRefs.current[clipIndex].querySelector('.clipSelectionBorder').style.display = 'none'
+          selectedClipRef.current = null
+        }
+      }
+    }
+
+    document.addEventListener('mousedown', handleTimelineClick)
+
+    return () => {
+      document.removeEventListener('mousedown', handleTimelineClick)
+    }
+  }, [selectedClipRef.current])
+
   return (
     <div className='masterContainer'>
       {page === "test" &&
