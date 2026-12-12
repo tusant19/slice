@@ -416,7 +416,34 @@ function App() {
     let partialCanvasWidth = clipWidth % canvasWidth
     let totalCanvases = fullCanvases + (partialCanvasWidth > 0 ? 1 : 0)
     let canvases = []
-    let frames = framesOfFilesRef.current[clip.file.name].frames 
+    let frames = framesOfFilesRef?.current[clip.file.name]?.frames 
+    // if frames are not cached yet, return a loading canvas
+    if (!frames) {
+      let loadingCanvas = (<canvas key={0} width={clipWidth} height={canvasHeight} ref={(el) => {
+        if (el) {
+          let ctx = el.getContext('2d')
+          setCanvasSize(ctx, clipWidth, canvasHeight)
+          ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+          ctx.fillStyle = 'black';
+          ctx.font = '20px Arial';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('Loading...', ctx.canvas.width / 2, ctx.canvas.height / 2);
+        }
+      }}></canvas>)
+      canvases.push(loadingCanvas)
+      return (
+        <div key={clipIndex} className='clipCanvasContainer' style={{ display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', minHeight: canvasHeight, width: clipWidth }}>
+          {canvases.map((canvas, index) => (
+            <div key={index} className='clipCanvasWrapper' style={{ width: canvas.props.width, height: canvas.props.height }}>
+              {canvas}
+            </div>
+          ))}
+        </div>
+      )
+    }
     //find timestamps of canvases
     let timestamps = []
     for (let i = 0; i < totalCanvases; i++) {
