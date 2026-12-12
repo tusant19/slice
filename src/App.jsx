@@ -13,7 +13,8 @@ function App() {
   const fileCanvasRefs = useRef([])
   const [pixelsPerSecond, setPixelsPerSecond] = useState(100)
   const [duration, setDuration] = useState(window.innerWidth * 0.9 / pixelsPerSecond)
-  const [currentTime, setCurrentTime] = useState(0)
+  const currentTimeRef = useRef(0)
+  const [currentTimeState, setCurrentTimeState] = useState(0)
   const [timelineScrollLeft, setTimelineScrollLeft] = useState(0)
   const startXRef = useRef(0)
   const isDraggingRef = useRef(false)
@@ -110,7 +111,8 @@ function App() {
     console.log('Timeline clicked at position:', event.clientX)
     let clickX = Math.max(0, event.clientX - offsetX + getTimelineScrollLeft())
     console.log('Click X position:', clickX)
-    setCurrentTime(getTimeAtTimelineX(clickX))
+    currentTimeRef.current = getTimeAtTimelineX(clickX)
+    setCurrentTimeState(currentTimeRef.current)
   }
 
   useEffect(() => {
@@ -128,7 +130,8 @@ function App() {
         endXRef.current = Math.max(0, event.clientX - offsetX + getTimelineScrollLeft())
         const time = getTimeAtTimelineX(endXRef.current)
         console.log('current time: ' + time)
-        setCurrentTime(time)
+        currentTimeRef.current = time
+        setCurrentTimeState(currentTimeRef.current)
         timerRef.current = 0
       }
     })
@@ -144,7 +147,8 @@ function App() {
         } else {
           endXRef.current = event.clientX - offsetX + getTimelineScrollLeft()
         }
-        setCurrentTime(getTimeAtTimelineX(endXRef.current))
+        currentTimeRef.current = getTimeAtTimelineX(endXRef.current)
+        setCurrentTimeState(currentTimeRef.current)
         timerRef.current = 0
 
         
@@ -153,7 +157,7 @@ function App() {
 
     while (isDraggingRef.current) {
       //if its close to the edge and theres scrollable content, scroll the timeline
-      let playHeadPosition = currentTime * pixelsPerSecond - getTimelineScrollLeft()
+      let playHeadPosition = currentTimeRef.current * pixelsPerSecond - getTimelineScrollLeft()
       const offsetX = window.innerWidth * 0.1
       let isDragging = isDraggingRef.current
       if (isDragging) {
@@ -174,9 +178,11 @@ function App() {
 
     document.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') {
-        setCurrentTime(prevTime => Math.max(0, prevTime - 1 / projectFrameRateRef.current / 2))
+        currentTimeRef.current = Math.max(0, currentTimeRef.current - 1 / projectFrameRateRef.current / 2)
+        setCurrentTimeState(currentTimeRef.current)
       } else if (event.key === 'ArrowRight') {
-        setCurrentTime(prevTime => prevTime + 1 / projectFrameRateRef.current / 2)
+        currentTimeRef.current = currentTimeRef.current + 1 / projectFrameRateRef.current / 2
+        setCurrentTimeState(currentTimeRef.current)
       }
     })
   }, [])
@@ -294,17 +300,17 @@ function App() {
       setCanvasSize(ctx, width, height)
     }
     if (videoClips.length === 0) return;
-    let clipToDisplay = videoClips.find((clip) => currentTime >= clip.startTimeOnTimeline && currentTime <= clip.endTimeOnTimeline)
+    let clipToDisplay = videoClips.find((clip) => currentTimeRef.current >= clip.startTimeOnTimeline && currentTimeRef.current <= clip.endTimeOnTimeline)
     let multipleClips = false
     // check if multiple clips are overlapping at current time
-    let overlappingClips = videoClips.filter((clip) => currentTime >= clip.startTimeOnTimeline && currentTime <= clip.endTimeOnTimeline)
+    let overlappingClips = videoClips.filter((clip) => currentTimeRef.current >= clip.startTimeOnTimeline && currentTimeRef.current <= clip.endTimeOnTimeline)
     if (overlappingClips.length > 1) {
       multipleClips = true
     }
     if (!multipleClips && clipToDisplay) {
       let fileFromFiles = clipToDisplay ? clipToDisplay.file : null
       if (clipToDisplay) {
-        let timeInClip = currentTime - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
+        let timeInClip = currentTimeRef.current - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
         timeInClip = timeSyncedWithFrameRate(timeInClip)
         
         let ctx = editCanvasRef.current.getContext('2d')
@@ -335,7 +341,7 @@ function App() {
         let clip = overlappingClipsSorted[i]
         let fileFromFiles = clip ? clip.file : null
         if (clip) {
-          let timeInClip = currentTime - clip.startTimeOnTimeline + clip.insideClipStartTime;
+          let timeInClip = currentTimeRef.current - clip.startTimeOnTimeline + clip.insideClipStartTime;
           timeInClip = timeSyncedWithFrameRate(timeInClip)
           let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
           console.log('framesOfFile:', framesOfFile)
@@ -366,7 +372,7 @@ function App() {
 
   useEffect(() => {
     displayFrameAtCurrentTime();
-  }, [currentTime, videoClips]);
+  }, [currentTimeRef.current, videoClips]);
 
   function timeSyncedWithFrameRate(time) {
     let frameRate = projectFrameRateRef.current
@@ -377,7 +383,18 @@ function App() {
   function handlePlay() {
     if (playTimerRef.current) return
     playTimerRef.current = setInterval(() => {
-      setCurrentTime(prevTime => prevTime + 1 / projectFrameRateRef.current / 2)
+      currentTimeRef.current = Math.min(duration, currentTimeRef.current + 1 / projectFrameRateRef.current / 2)
+      setCurrentTimeState(currentTimeRef.current)
+      // if playhead near the right edge of the timeline and scroll available scroll the timeline to the right
+      let offsetX = window.innerWidth * 0.1
+      let playHeadPosition = currentTimeRef.current * pixelsPerSecond - timelineScrollLeft
+      console.log('playHeadPosition:', playHeadPosition, 'timelineScrollLeft:', timelineScrollLeft, 'currentTime:', currentTimeRef.current)
+      if (playHeadPosition >= window.innerWidth - offsetX - 50) {
+        const innerTracksContainer = document.querySelector('.innerTracksContainer')
+        if (innerTracksContainer && innerTracksContainer.scrollLeft < innerTracksContainer.scrollWidth - innerTracksContainer.clientWidth) {
+          innerTracksContainer.scrollLeft += 10
+        }
+      }
     }, 1000 / projectFrameRateRef.current / 2)
   }
 
@@ -387,6 +404,50 @@ function App() {
       playTimerRef.current = null
     }
   } 
+
+  function clipCanvasHandler(clip, clipIndex) {
+    //determine how many canvases fit full and if partial
+    console.log('clipCanvasHandler called for clip:', clip.title, 'with duration:', clip.duration, 'seconds')
+    let clipDuration = clip.duration
+    let clipWidth = clipDuration * pixelsPerSecond
+    let canvasHeight = window.innerHeight * 0.07
+    let canvasWidth = canvasHeight / multiplierToGetToHeightFromWidth
+    let fullCanvases = Math.floor(clipWidth / canvasWidth)
+    let partialCanvasWidth = clipWidth % canvasWidth
+    let totalCanvases = fullCanvases + (partialCanvasWidth > 0 ? 1 : 0)
+    let canvases = []
+    let frames = framesOfFilesRef.current[clip.file.name].frames 
+    //find timestamps of canvases
+    let timestamps = []
+    for (let i = 0; i < totalCanvases; i++) {
+      let timestamp = clip.insideClipStartTime + (i / totalCanvases) * clip.duration
+      let frameIndex = Math.floor(timestamp * framesOfFilesRef.current[clip.file.name].frameRate)
+      timestamps.push(frameIndex)
+    }
+    for (let i = 0; i < totalCanvases; i++) {
+      let width = (i === totalCanvases - 1 && partialCanvasWidth > 0) ? partialCanvasWidth : canvasWidth 
+      let canvas = (<canvas key={i} width={width} height={canvasHeight} ref={(el) => {
+        if (el) {
+          let ctx = el.getContext('2d')
+          setCanvasSize(ctx, width, canvasHeight)
+          let frameIndex = timestamps[i]
+          let frameToDraw = frames[frameIndex]
+          drawCachedFrameOnCanvas(frameToDraw, ctx)
+        }
+      }}></canvas>)
+      canvases.push(canvas)
+    }
+
+    return (
+      <div key={clipIndex} className='clipCanvasContainer' style={{ display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', minHeight: canvasHeight, width: clipWidth }}>
+        {canvases.map((canvas, index) => (
+          <div key={index} className='clipCanvasWrapper' style={{ width: canvas.props.width, height: canvas.props.height }}>
+            {canvas}
+          </div>
+        ))}
+      </div>
+    )
+  }
 
   return (
     <div className='masterContainer'>
@@ -433,7 +494,7 @@ function App() {
           </div>
           <div className='timelineContainer'>
             <div className='timelineTimeContainer' style={{ gridRow: '1', gridColumn: '1 / -1', width: 'calc(100% - 1dvw)', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', paddingRight: '1dvw', fontSize: '1.5dvh' }}>
-            <p style={{ margin: '5px' }}> {Math.trunc(currentTime)}s:{(currentTime * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
+            <p style={{ margin: '5px' }}> {Math.trunc(currentTimeState)}s:{(currentTimeState * projectFrameRateRef.current).toFixed(0) % projectFrameRateRef.current}f</p>
           </div>
           <div className='timelineSecondsBar' style={{ gridRow: '2', gridColumn: '2', overflow: 'hidden' }} onMouseDown={handleTimelineClick}>
             <div className='timelineSecondsContent' style={{ position: 'relative', left: -timelineScrollLeft, width: duration * pixelsPerSecond, height: '100%' }}>
@@ -445,8 +506,8 @@ function App() {
             </div>
           </div>
           <div className='timelineCurrentTimeBarContainer' style={{ position: 'fixed', minHeight: '80%', minWidth: '100%', pointerEvents: 'none' }}>
-              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTime * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10', pointerEvents: 'auto' }}></div>
-              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTime * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto' }}></div> 
+              <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '10', pointerEvents: 'auto' }}></div>
+              <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto' }}></div> 
           </div>
           <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '100%', width: '100%' }}>
             <div className='trackNamesContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: '100%', width: '10vw', borderRight: '1px solid var(--border-dark-2)' }}>
@@ -472,7 +533,7 @@ function App() {
                         
                         <div key={clipIndex} className='videoClip' style={{ flex: 1, backgroundColor: 'red', position: 'relative', display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100%', minWidth: '100%' }}>
                           <div className='leftHandle' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
-                          <p>Video Clip {clip.title}</p>
+                          {clipCanvasHandler(clip, clipIndex)}
                           <div className='rightHandle' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize' }}></div>
                         </div>
                         
