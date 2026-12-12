@@ -164,3 +164,11 @@
 .canExpandRightEffect {
     background: linear-gradient(270deg, var(--highlight-light-blue) 0%, transparent 100%);
 }
+
+.clipCanvasContainer {
+    overflow: hidden;
+}
+
+.clipCanvasWrapper {
+    flex-shrink: 0;
+}

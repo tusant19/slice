@@ -445,7 +445,7 @@ function App() {
     let canvasHeight = window.innerHeight * 0.07
     let canvasWidth = canvasHeight / multiplierToGetToHeightFromWidth
     let fullCanvases = Math.floor(clipWidth / canvasWidth)
-    let partialCanvasWidth = clipWidth % canvasWidth
+    let partialCanvasWidth = canvasWidth 
     let totalCanvases = fullCanvases + (partialCanvasWidth > 0 ? 1 : 0)
     let canvases = []
     let frames = framesOfFilesRef?.current[clip.file.name]?.frames 
