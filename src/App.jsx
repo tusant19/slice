@@ -51,6 +51,8 @@ function App() {
 
   const exportCanvasRef = useRef(null)
 
+  const isPlayingRef = useRef(false)
+
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -430,6 +432,7 @@ function App() {
 
   function handlePlay() {
     if (playTimerRef.current) return
+    isPlayingRef.current = true
     playTimerRef.current = setInterval(() => {
       currentTimeRef.current = Math.min(duration, currentTimeRef.current + 1 / projectFrameRateRef.current / 2)
       setCurrentTimeState(currentTimeRef.current)
@@ -454,6 +457,7 @@ function App() {
     if (playTimerRef.current) {
       clearInterval(playTimerRef.current)
       playTimerRef.current = null
+      isPlayingRef.current = false
     }
   } 
 
@@ -915,6 +919,30 @@ function App() {
       document.removeEventListener('mouseup', handleMouseUp)
     }
   }, [pixelsPerSecond])
+
+  function togglePlayPause() {
+    if (isPlayingRef.current) {
+      handlePause()
+    } else {
+      handlePlay()
+    }
+  }
+
+  //monitor for spacebar press to toggle play/pause
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.code === 'Space') {
+        event.preventDefault()
+        togglePlayPause()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isPlayingRef.current])
 
   return (
     <div className='masterContainer'>
