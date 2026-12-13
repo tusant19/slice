@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import './App.css'
-import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, getFramesOfFileForCaching, drawCachedFrameOnCanvas } from './components/FrameTools.js'
+import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4 } from './components/FrameTools.js'
 
 function App() {
   const [testFile, setTestFile] = useState(null)
@@ -49,6 +49,8 @@ function App() {
   const adjustingClipIndexRef = useRef(null)
   const clipHandleRef = useRef(null)
 
+  const exportCanvasRef = useRef(null)
+
   function handleTestFileChange(event) {
     let file = event.target.files[0]
     if (file) {
@@ -63,6 +65,18 @@ function App() {
       setCanvasSize(ctx, 640, 480)
       drawFrameOnCanvas(testFile, testFrame, ctx)
     }
+  }
+
+  function handleExport() {
+    if (!videoClips.length) {
+      window.alert('Add a video clip before exporting.')
+      return
+    }
+    const exportClips = videoClips.map(clip => {
+      const cachedFile = framesOfFilesRef.current[clip.file.name]
+      return { ...clip, cachedFrames: cachedFile.frames, frameRate: cachedFile.frameRate }
+    })
+    exportToMp4(Math.max(0, ...videoClips.map(clip => clip.endTimeOnTimeline)), projectFrameRateRef.current, exportClips, exportCanvasRef.current, projectWidthRef.current, projectHeightRef.current)
   }
 
   function handleTestFrameChange(event) {
@@ -840,6 +854,9 @@ function App() {
 
   return (
     <div className='masterContainer'>
+      <div className='topBar'>
+        <button onClick={handleExport}>Export</button>
+      </div>
       {page === "test" &&
       <div className='testContainer'>
         <p>This page is just for my stupid tests, nothing to see here.</p>
@@ -967,6 +984,10 @@ function App() {
         <button onClick={() => setPage("test")}>Test</button>
         <button onClick={() => setPage("edit")}>Edit</button>
       </div>
+      <div className='renderCanvasContainer'>
+        <canvas ref={exportCanvasRef} style={{ position: 'fixed', top: 0, left: '200vw' }} id="exportCanvas" width={projectWidthRef.current} height={projectHeightRef.current}></canvas>
+      </div>
+
     </div>
   
   )

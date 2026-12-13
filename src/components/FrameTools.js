@@ -1,4 +1,4 @@
-import { Input, ALL_FORMATS, BlobSource, VideoSampleSink, EncodedPacketSink } from 'mediabunny'
+import { Input, ALL_FORMATS, BlobSource, VideoSampleSink, EncodedPacketSink, Output, BufferTarget, Mp4OutputFormat, CanvasSource, Quality } from 'mediabunny'
 
 
 async function drawFrameOnCanvas(file, timeStamp, ctx) {
@@ -232,5 +232,58 @@ function fitToAspectRatio(srcClipWidth, srcClipHeight, projectWidth, ProjectHeig
     offsetY = (ProjectHeight - drawHeight) / 2;
     return { width: drawWidth, height: drawHeight, x: offsetX, y: offsetY };
 }
+ 
+async function exportToMp4(projectDuration, frameRate, videoClips, exportCanvas, width, height) {
+    let target = new BufferTarget();
+    const output = new Output({
+        format: new Mp4OutputFormat(),
+        target: target,
+    });
 
-export { drawFrameOnCanvas, setCanvasSize, getCanvasSize, getFileDetails, getFramesOfFileForCaching, drawCachedFrameOnCanvas };
+    const videoSource = new CanvasSource(exportCanvas, {
+        codec: 'avc',
+        quality: new Quality('high'),
+    });
+
+    output.addVideoTrack(videoSource, {
+        frameRate: frameRate,
+    });
+
+    output.start();
+
+    let frameCount = 0;
+    const totalFrames = Math.ceil(projectDuration * frameRate);
+    const frameInterval = 1 / frameRate;
+    for (let i = 0; i < totalFrames; i++) {
+        let timestamp = i * frameInterval;
+        //find active clips at this timestamp
+        let activeClips = videoClips.filter(clip => {
+            return clip.startTimeOnTimeline <= timestamp && clip.endTimeOnTimeline >= timestamp;
+        });
+        for (let clip of activeClips) {
+            //draw the clip frame on the canvas
+            let clipFrame = clip.cachedFrames[Math.floor((timestamp - clip.startTimeOnTimeline) * clip.frameRate)];
+            if (clipFrame) {
+                drawCachedFrameOnCanvas(clipFrame, exportCanvas.getContext('2d'));
+            }
+        }
+        let frameDuration = Math.min(1 / frameRate, projectDuration - timestamp);
+        frameCount++;
+        await videoSource.add(
+            timestamp,
+            frameDuration
+        )
+    }
+    videoSource.close();
+    await output.finalize();
+    //make the file dowload on the browser
+    const url = URL.createObjectURL(new Blob([target.buffer], { type: 'video/mp4' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'export.mp4';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+
+}
+
+export { drawFrameOnCanvas, setCanvasSize, getCanvasSize, getFileDetails, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4 };

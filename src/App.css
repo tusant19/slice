@@ -12,6 +12,8 @@
 }
 
 .masterContainer {
+    display: grid;
+    grid-template-rows: 5dvh 90dvh 5dvh;
     min-height: 100vh;
     background-color: var(--bg-dark-2);
 }
@@ -26,12 +28,20 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    position: fixed;
-    bottom: 0;
     width: 100%;
-    height: 5dvh;
+    height: 100%;
     background-color: var(--bg-dark-1);
     border-top: 2px solid var(--border-dark-2);
+}
+
+.topBar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    height: 100%;
+    padding-right: 1vw;
+    box-sizing: border-box;
+    border-bottom: 2px solid var(--border-dark-2);
 }
 
 .navContainer button {
@@ -50,9 +60,13 @@
 
 .editContainer {
     display: grid;
-    grid-template-columns: 25dvw 50dvw 25dvw;
+    grid-template-columns: 25% 50% 25%;
     grid-template-rows: 50dvh 40dvh;
-    height: 95dvh;
+    height: 100%;
+}
+
+.renderCanvasContainer {
+    position: fixed;
 }
 
 .editFileViewer {
