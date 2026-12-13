@@ -54,6 +54,8 @@ function App() {
   const selectedClipRef = useRef(null)
   const didDragClipRef = useRef(false)
   const videoClipRefs = useRef([])
+  // Keep thumbnail refs stable during playhead-only renders; scroll changes recheck visibility.
+  const clipCanvasElementsRef = useRef(new WeakMap())
 
   const isAdjustingClipRef = useRef(false)
   const adjustingClipStartXRef = useRef(0)
@@ -67,11 +69,13 @@ function App() {
   const audioBuffersOfFilesRef = useRef(new Map())
   const audioPlaybackRequestRef = useRef(0)
   const frameRenderRequestRef = useRef(0)
+  const prefetchedNextVideoClipRef = useRef(null)
   
 
   const audioClipRefs = useRef([])
   const selectedAudioClipRef = useRef(null)
   const isDraggingAudioClipRef = useRef(false)
+  const audioClipInteractionRef = useRef(null)
 
   function handleTestFileChange(event) {
     let file = event.target.files[0]
@@ -489,13 +493,28 @@ function App() {
     }))
   }
 
+  function prefetchVideoFrame(clip, time) {
+    const frameRate = framesOfFilesRef.current[clip.file.name]?.frameRate
+    if (!frameRate) return
+    drawFrameAtIndex(clip.file, Math.floor(time * frameRate), frameRate, null, undefined, true)
+      .catch(error => console.error('Could not prefetch clip frame:', error))
+  }
+
   async function handlePlay() {
     if (playTimerRef.current || isPlayingRef.current) return
+    prefetchedNextVideoClipRef.current = null
+    const activeClip = videoClipsRef.current.find(clip => currentTimeRef.current >= clip.startTimeOnTimeline && currentTimeRef.current < clip.endTimeOnTimeline)
+    if (activeClip) prefetchVideoFrame(activeClip, activeClip.insideClipStartTime + currentTimeRef.current - activeClip.startTimeOnTimeline)
     isPlayingRef.current = true
     await scheduleAudioForPlayback()
     if (!isPlayingRef.current) return
     playTimerRef.current = setInterval(() => {
       currentTimeRef.current = Math.min(duration, playbackTimelineTimeRef.current + getAudioPlaybackTime() - playbackAudioTimeRef.current)
+      const nextClip = videoClipsRef.current.reduce((next, clip) => clip.startTimeOnTimeline > currentTimeRef.current && (!next || clip.startTimeOnTimeline < next.startTimeOnTimeline) ? clip : next, null)
+      if (nextClip && nextClip.startTimeOnTimeline - currentTimeRef.current <= 1 && prefetchedNextVideoClipRef.current !== nextClip) {
+        prefetchedNextVideoClipRef.current = nextClip
+        prefetchVideoFrame(nextClip, nextClip.insideClipStartTime)
+      }
       setCurrentTimeState(currentTimeRef.current)
       // if playhead near the right edge of the timeline and scroll available scroll the timeline to the right
       let offsetX = window.innerWidth * 0.1
@@ -511,7 +530,7 @@ function App() {
       if (currentTimeRef.current >= duration) {
         handlePause()
       }
-    }, 1000 / projectFrameRateRef.current / 2)
+    }, 1000 / projectFrameRateRef.current)
   }
 
   function handlePause() {
@@ -525,16 +544,19 @@ function App() {
   } 
 
   function clipCanvasHandler(clip, clipIndex) {
-    //determine how many canvases fit full and if partial
     let clipDuration = clip.duration
     let clipWidth = clipDuration * pixelsPerSecond
     let canvasHeight = window.innerHeight * 0.07
     let canvasWidth = canvasHeight / multiplierToGetToHeightFromWidth
+    let frameRate = framesOfFilesRef.current[clip.file.name]?.frameRate
+    const cacheKey = [clipIndex, clipWidth, canvasHeight, canvasWidth, frameRate, timelineScrollLeft].join(':')
+    const cached = clipCanvasElementsRef.current.get(clip)
+    if (cached?.key === cacheKey) return cached.element
+
     let fullCanvases = Math.floor(clipWidth / canvasWidth)
     let partialCanvasWidth = canvasWidth 
     let totalCanvases = fullCanvases + (partialCanvasWidth > 0 ? 1 : 0)
     let canvases = []
-    let frameRate = framesOfFilesRef.current[clip.file.name]?.frameRate
     // if frames are not cached yet, return a loading canvas
     if (!frameRate) {
       let loadingCanvas = (<canvas key={0} width={clipWidth} height={canvasHeight} ref={(el) => {
@@ -552,7 +574,7 @@ function App() {
         }
       }}></canvas>)
       canvases.push(loadingCanvas)
-      return (
+      const element = (
         <div key={clipIndex} className='clipCanvasContainer' style={{ display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', minHeight: canvasHeight, width: clipWidth }}>
           {canvases.map((canvas, index) => (
             <div key={index} className='clipCanvasWrapper' style={{ width: canvas.props.width, height: canvas.props.height }}>
@@ -561,6 +583,8 @@ function App() {
           ))}
         </div>
       )
+      clipCanvasElementsRef.current.set(clip, { key: cacheKey, element })
+      return element
     }
     //find timestamps of canvases
     let timestamps = []
@@ -577,7 +601,7 @@ function App() {
           const timelineBounds = el.closest('.innerTracksContainer')?.getBoundingClientRect()
           if (bounds.right < (timelineBounds?.left ?? 0) || bounds.left > (timelineBounds?.right ?? window.innerWidth)) return
           let frameIndex = timestamps[i]
-          if (el.width !== Math.round(width) || el.height !== Math.round(canvasHeight)) {
+          if (el.width !== Math.floor(width) || el.height !== Math.floor(canvasHeight)) {
             let ctx = el.getContext('2d')
             setCanvasSize(ctx, width, canvasHeight)
             delete el.dataset.frameIndex
@@ -595,7 +619,7 @@ function App() {
       canvases.push(canvas)
     }
 
-    return (
+    const element = (
       <div key={clipIndex} className='clipCanvasContainer' style={{ display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', minHeight: canvasHeight, width: clipWidth }}>
         {canvases.map((canvas, index) => (
           <div key={index} className='clipCanvasWrapper' style={{ width: canvas.props.width, height: canvas.props.height }}>
@@ -604,6 +628,8 @@ function App() {
         ))}
       </div>
     )
+    clipCanvasElementsRef.current.set(clip, { key: cacheKey, element })
+    return element
   }
 
   // monitor for mouse events on clipCanvasWrapper
@@ -868,6 +894,25 @@ function App() {
   }
 
   function handleCutVideoClip() {
+    if (selectedAudioClipRef.current !== null) {
+      const index = selectedAudioClipRef.current
+      const clip = audioClips[index]
+      const cutTime = currentTimeRef.current
+      if (cutTime <= clip.startTimeOnTimeline || cutTime >= clip.endTimeOnTimeline) {
+        console.log('Cut time is outside of the selected audio clip')
+        return
+      }
+      const cutOffset = cutTime - clip.startTimeOnTimeline
+      const firstClip = { ...clip, endTimeOnTimeline: cutTime, duration: cutOffset, insideClipEndTime: clip.insideClipStartTime + cutOffset }
+      const secondClip = { ...clip, startTimeOnTimeline: cutTime, duration: clip.endTimeOnTimeline - cutTime, insideClipStartTime: clip.insideClipStartTime + cutOffset }
+      setAudioClips(prevClips => {
+        const newClips = [...prevClips]
+        newClips.splice(index, 1, firstClip, secondClip)
+        return newClips
+      })
+      selectedAudioClipRef.current = null
+      return
+    }
     //check if a clip is selected
     if (selectedClipRef.current === null) {
       console.log('No clip selected to cut')
@@ -1039,7 +1084,12 @@ function App() {
   }
 
   function handleAudioClipClick(event) {
+    if (didDragClipRef.current) {
+      didDragClipRef.current = false
+      return
+    }
     const audioClip = event.target.closest('.audioClip')
+    if (!audioClip) return
     const clickedClipIndex = Number(audioClip.dataset.clipIndex)
     if (selectedClipRef.current !== null) {
       videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
@@ -1061,62 +1111,145 @@ function App() {
     }
   }
 
-  function handleAudioClipDrag() {
-    //do audio clip dragging
+  function handleAudioClipDrag(event) {
+    const target = event.target
+    if (target.closest('.audioClipHandle')) return handleAudioClipTrim(event)
+    const clip = target.closest('.audioClip')
+    if (!clip) return
+    const index = Number(clip.dataset.clipIndex)
+    didDragClipRef.current = false
+    isDraggingAudioClipRef.current = true
+    audioClipInteractionRef.current = { index, x: event.clientX + getTimelineScrollLeft(), y: event.clientY, trackIndex: audioClipsRef.current[index].trackIndex }
   }
 
-  function handleAudioClipTrim() {
-    //do audio clip trimming
+  function handleAudioClipTrim(event) {
+    const handle = event.target.closest('.audioClipHandle')
+    if (!handle) return
+    isDraggingAudioClipRef.current = false
+    didDragClipRef.current = true
+    audioClipInteractionRef.current = { index: Number(handle.closest('.audioClip').dataset.clipIndex), x: event.clientX, side: handle.dataset.handle }
   }
 
-  function handleAudioClipDrop() {
-    //do audio clip dropping
+  async function handleAudioClipDrop(event) {
+    const track = event.target.closest('.audioTrack')
+    if (!track) return
+    event.preventDefault()
+    const index = event.dataTransfer.getData('text/plain')
+    const file = filesRef.current[index]
+    const details = fileDetails[index]
+    if (!file || !details) return
+    await handleAudioOfVideoAdd(file)
+    if (!audioBuffersOfFilesRef.current.get(file)?.length) return
+    const container = track.closest('.innerTracksContainer')
+    const start = Math.max(0, (event.clientX - container.getBoundingClientRect().left + container.scrollLeft) / pixelsPerSecond)
+    const end = start + details.duration
+    let trackIndex = Number(track.dataset.trackIndex)
+    while (audioClipsRef.current.some(clip => clip.trackIndex === trackIndex && start < clip.endTimeOnTimeline && end > clip.startTimeOnTimeline)) trackIndex++
+    if (trackIndex >= audioTrackCount.current) {
+      audioTrackCount.current = trackIndex + 1
+      setAudioTrackCountState(audioTrackCount.current)
+    }
+    setAudioClips(clips => [...clips, { title: file.name, duration: details.duration, sourceDuration: details.duration, startTimeOnTimeline: start, endTimeOnTimeline: end, insideClipStartTime: 0, insideClipEndTime: details.duration, file, trackIndex, type: 'audio' }])
+    setDuration(value => Math.max(value, end))
   }
 
   useEffect(() => {
-    const handleClick = (event) => {
-      if (event.target.closest('.audioClip')) {
-        handleAudioClipClick(event)
+    const handleMouseMove = (event) => {
+      const action = audioClipInteractionRef.current
+      if (!action) return
+      const index = action.index
+      if (isDraggingAudioClipRef.current) {
+        const x = event.clientX + getTimelineScrollLeft()
+        const delta = (x - action.x) / pixelsPerSecond
+        const trackIndex = Math.max(0, action.trackIndex + Math.round((event.clientY - action.y) / (window.innerHeight * 0.07)))
+        if (delta || trackIndex !== audioClipsRef.current[index].trackIndex) {
+          if (!didDragClipRef.current) {
+            if (selectedClipRef.current !== null) {
+              videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+              selectedClipRef.current = null
+            }
+            if (selectedAudioClipRef.current !== null) audioClipRefs.current[selectedAudioClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+            selectedAudioClipRef.current = index
+            audioClipRefs.current[index].querySelector('.clipSelectionBorder').style.display = 'block'
+          }
+          didDragClipRef.current = true
+          if (trackIndex >= audioTrackCount.current) {
+            audioTrackCount.current = trackIndex + 1
+            setAudioTrackCountState(audioTrackCount.current)
+          }
+          setAudioClips(clips => clips.map((clip, i) => {
+            if (i !== index) return clip
+            const startTimeOnTimeline = Math.max(0, clip.startTimeOnTimeline + delta)
+            return { ...clip, startTimeOnTimeline, endTimeOnTimeline: startTimeOnTimeline + clip.duration, trackIndex }
+          }))
+        }
+        action.x = x
+        return
       }
+      const delta = timeSyncedWithFrameRate((event.clientX - action.x) / pixelsPerSecond)
+      if (!delta) return
+      setAudioClips(clips => clips.map((clip, i) => {
+        if (i !== index) return clip
+        let start = clip.startTimeOnTimeline, end = clip.endTimeOnTimeline
+        let insideStart = clip.insideClipStartTime, insideEnd = clip.insideClipEndTime
+        const min = 1 / projectFrameRateRef.current
+        if (action.side === 'left') {
+          let change = Math.min(clip.duration - min, Math.max(-Math.min(start, insideStart), delta))
+          const previousEnd = Math.max(0, ...clips.filter((other, j) => j !== i && other.trackIndex === clip.trackIndex && other.endTimeOnTimeline <= start).map(other => other.endTimeOnTimeline))
+          change = Math.max(change, previousEnd - start)
+          start += change
+          insideStart += change
+        } else {
+          const nextStart = Math.min(Infinity, ...clips.filter((other, j) => j !== i && other.trackIndex === clip.trackIndex && other.startTimeOnTimeline >= end).map(other => other.startTimeOnTimeline))
+          const change = Math.max(min - clip.duration, Math.min((clip.sourceDuration || insideEnd) - insideEnd, nextStart - end, delta))
+          end += change
+          insideEnd += change
+        }
+        return { ...clip, startTimeOnTimeline: start, endTimeOnTimeline: end, duration: end - start, insideClipStartTime: insideStart, insideClipEndTime: insideEnd }
+      }))
+      action.x = event.clientX
     }
-    const handleMouseDown = (event) => {
-      if (event.target.closest('.audioClipHandle')) {
-        handleAudioClipTrim()
-      } else if (event.target.closest('.audioClip')) {
-        handleAudioClipDrag()
+    const handleMouseUp = () => {
+      const action = audioClipInteractionRef.current
+      if (isDraggingAudioClipRef.current && action && didDragClipRef.current) {
+        const clip = audioClipsRef.current[action.index]
+        let trackIndex = clip.trackIndex
+        while (audioClipsRef.current.some((other, i) => i !== action.index && other.trackIndex === trackIndex && clip.startTimeOnTimeline < other.endTimeOnTimeline && clip.endTimeOnTimeline > other.startTimeOnTimeline)) trackIndex++
+        if (trackIndex >= audioTrackCount.current) {
+          audioTrackCount.current = trackIndex + 1
+          setAudioTrackCountState(audioTrackCount.current)
+        }
+        setAudioClips(clips => clips.map((item, i) => i === action.index ? { ...item, trackIndex } : item))
       }
-    }
-    const handleDoubleClick = (event) => {
-      if (event.target.closest('.audioClip')) {
-        handleAudioClipTrim()
-      }
+      isDraggingAudioClipRef.current = false
+      audioClipInteractionRef.current = null
     }
     const handleDragOver = (event) => {
       if (event.target.closest('.audioTrack')) {
         event.preventDefault()
       }
     }
-    const handleDrop = (event) => {
-      if (event.target.closest('.audioTrack')) {
-        event.preventDefault()
-        handleAudioClipDrop()
-      }
-    }
 
-    document.addEventListener('click', handleClick)
-    document.addEventListener('mousedown', handleMouseDown)
-    document.addEventListener('dblclick', handleDoubleClick)
+    document.addEventListener('click', handleAudioClipClick)
+    document.addEventListener('mousedown', handleAudioClipDrag)
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
     document.addEventListener('dragover', handleDragOver)
-    document.addEventListener('drop', handleDrop)
+    document.addEventListener('drop', handleAudioClipDrop)
 
     return () => {
-      document.removeEventListener('click', handleClick)
-      document.removeEventListener('mousedown', handleMouseDown)
-      document.removeEventListener('dblclick', handleDoubleClick)
+      document.removeEventListener('click', handleAudioClipClick)
+      document.removeEventListener('mousedown', handleAudioClipDrag)
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
       document.removeEventListener('dragover', handleDragOver)
-      document.removeEventListener('drop', handleDrop)
+      document.removeEventListener('drop', handleAudioClipDrop)
     }
-  }, [])
+  }, [fileDetails, pixelsPerSecond])
+
+  function audioCanvasHandler(clip, clipIndex) {
+    
+  }
 
   return (
     <div className='masterContainer'>
@@ -1228,12 +1361,12 @@ function App() {
               <div className='audioTracksContainer' style={{ minWidth: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond) }}>
                 
                 {Array.from({ length: audioTrackCountState }, (_, index) => (
-                  <div key={index} className='audioTrack' style={{ minHeight: '7vh', minWidth: '100%', position: 'relative' }}>
+                  <div key={index} className='audioTrack' data-track-index={index} style={{ minHeight: '7vh', minWidth: '100%', position: 'relative' }}>
                     <div className='trackDivider' style={{ height: '1px', minWidth: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
                     {audioClips.filter((clip) => clip.trackIndex === index).map((clip, clipIndex) => (
                       <div key={clipIndex} ref={(el) => audioClipRefs.current[audioClips.indexOf(clip)] = el} className='audioClip' data-clip-index={audioClips.indexOf(clip)} style={{ position: 'absolute', left: clip.startTimeOnTimeline * pixelsPerSecond, width: clip.duration * pixelsPerSecond, height: '100%', backgroundColor: 'var(--highlight-light-blue)', overflow: 'hidden' }}>
                         <div className='clipHandle audioClipHandle leftHandle' data-handle='left' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize', zIndex: 2 }}></div>
-                        <p>{clip.title}</p>
+                        {audioCanvasHandler(clip, clipIndex)}
                         <div className='clipHandle audioClipHandle rightHandle' data-handle='right' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize', zIndex: 2 }}></div>
                         <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 1 }}></div>
                       </div>

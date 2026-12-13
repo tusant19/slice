@@ -4,7 +4,7 @@ let audioContext = null;
 const audioPlaybackSources = new Set();
 let audioPlaybackGeneration = 0;
 // Keep two resized frame windows so forward scrubbing can read ahead without caching the whole source.
-const MAX_CACHED_FRAME_BYTES = 96 * 1024 * 1024;
+const MAX_CACHED_FRAME_BYTES = 192 * 1024 * 1024;
 const MAX_FRAME_WINDOW_BYTES = 48 * 1024 * 1024;
 const INITIAL_FRAME_WINDOW_SIZE = 6;
 const cachedVideoFrames = new Map();
