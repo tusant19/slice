@@ -1,5 +1,8 @@
-import { Input, ALL_FORMATS, BlobSource, VideoSampleSink, EncodedPacketSink, Output, BufferTarget, Mp4OutputFormat, CanvasSource, Quality } from 'mediabunny'
+import { Input, ALL_FORMATS, BlobSource, VideoSampleSink, EncodedPacketSink, Output, BufferTarget, Mp4OutputFormat, CanvasSource, Quality, AudioBufferSink, AudioBufferSource } from 'mediabunny'
 
+let audioContext = null;
+const audioPlaybackSources = new Set();
+let audioPlaybackGeneration = 0;
 
 async function drawFrameOnCanvas(file, timeStamp, ctx) {
     const input = new Input({
@@ -13,10 +16,15 @@ async function drawFrameOnCanvas(file, timeStamp, ctx) {
         if (decodable) {
             const sink = new VideoSampleSink(videoTrack);
             const frame = await sink.getSample(timeStamp);
-            frame.drawWithFit(ctx, {
-                fit: 'contain',
-            });
-            frame.close();
+            if (frame) {
+                try {
+                    frame.drawWithFit(ctx, {
+                        fit: 'contain',
+                    });
+                } finally {
+                    frame.close();
+                }
+            }
         }
     }
 }
@@ -233,7 +241,7 @@ function fitToAspectRatio(srcClipWidth, srcClipHeight, projectWidth, ProjectHeig
     return { width: drawWidth, height: drawHeight, x: offsetX, y: offsetY };
 }
  
-async function exportToMp4(projectDuration, frameRate, videoClips, exportCanvas, width, height) {
+async function exportToMp4(projectDuration, frameRate, videoClips, audioClips, exportCanvas, width, height) {
     let target = new BufferTarget();
     const output = new Output({
         format: new Mp4OutputFormat(),
@@ -244,10 +252,15 @@ async function exportToMp4(projectDuration, frameRate, videoClips, exportCanvas,
         codec: 'avc',
         quality: new Quality('high'),
     });
+    const audioSource = audioClips.length ? new AudioBufferSource({
+        codec: 'aac',
+        quality: new Quality('high'),
+    }) : null;
 
     output.addVideoTrack(videoSource, {
         frameRate: frameRate,
     });
+    if (audioSource) output.addAudioTrack(audioSource);
 
     output.start();
 
@@ -275,6 +288,28 @@ async function exportToMp4(projectDuration, frameRate, videoClips, exportCanvas,
         )
     }
     videoSource.close();
+    if (audioSource) {
+        const sampleRate = 48000;
+        const offlineContext = new OfflineAudioContext(2, Math.ceil(projectDuration * sampleRate), sampleRate);
+        for (const clip of audioClips) {
+            for (const chunk of clip.chunks ?? []) {
+                const sourceStart = Math.max(clip.insideClipStartTime, chunk.timestamp);
+                const sourceEnd = Math.min(clip.insideClipEndTime, chunk.timestamp + chunk.buffer.duration);
+                const timelineStart = clip.startTimeOnTimeline + sourceStart - clip.insideClipStartTime;
+                if (sourceStart >= sourceEnd || timelineStart >= projectDuration) continue;
+                const source = offlineContext.createBufferSource();
+                source.buffer = chunk.buffer;
+                source.connect(offlineContext.destination);
+                source.start(
+                    timelineStart,
+                    sourceStart - chunk.timestamp,
+                    Math.min(sourceEnd - sourceStart, projectDuration - timelineStart)
+                );
+            }
+        }
+        await audioSource.add(await offlineContext.startRendering());
+        audioSource.close();
+    }
     await output.finalize();
     //make the file dowload on the browser
     const url = URL.createObjectURL(new Blob([target.buffer], { type: 'video/mp4' }));
@@ -286,4 +321,65 @@ async function exportToMp4(projectDuration, frameRate, videoClips, exportCanvas,
 
 }
 
-export { drawFrameOnCanvas, setCanvasSize, getCanvasSize, getFileDetails, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4 };
+async function getAudioPacketsOfFileForCaching(file) {
+    console.log('Caching audio packets for file:', file.name);
+    const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BlobSource(file),
+    });
+    const audioTrack = await input.getPrimaryAudioTrack();
+    if (!audioTrack) return [];
+    const sink = new AudioBufferSink(audioTrack);
+    let chunks = [];
+    for await (let { buffer, timestamp } of sink.buffers()) {
+        chunks.push({ buffer, timestamp });
+    }
+    return chunks;
+}
+
+async function resumeAudioPlayback() {
+    if (!audioContext) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    await audioContext.resume();
+    return audioContext.currentTime;
+}
+
+function getAudioPlaybackTime() {
+    return audioContext?.currentTime ?? 0;
+}
+
+async function playAudioBufferChunks(chunks, startTime, endTime, delay = 0, playbackStart) {
+    if (!audioContext) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    const generation = audioPlaybackGeneration;
+    await audioContext.resume();
+    if (generation !== audioPlaybackGeneration) return;
+    const contextStart = (playbackStart ?? audioContext.currentTime) + delay;
+    for (const chunk of chunks) {
+        const chunkEnd = chunk.timestamp + chunk.buffer.duration;
+        const sourceStart = Math.max(startTime, chunk.timestamp);
+        const sourceEnd = Math.min(endTime, chunkEnd);
+        if (sourceStart >= sourceEnd) continue;
+        let source = audioContext.createBufferSource();
+        source.buffer = chunk.buffer;
+        source.connect(audioContext.destination);
+        audioPlaybackSources.add(source);
+        source.onended = () => audioPlaybackSources.delete(source);
+        source.start(
+            contextStart + sourceStart - startTime,
+            sourceStart - chunk.timestamp,
+            sourceEnd - sourceStart
+        );
+    }
+}
+
+function stopAudioPlayback() {
+    audioPlaybackGeneration++;
+    for (const source of audioPlaybackSources) source.stop();
+    audioPlaybackSources.clear();
+}
+        
+
+export { drawFrameOnCanvas, setCanvasSize, getCanvasSize, getFileDetails, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4, getAudioPacketsOfFileForCaching, playAudioBufferChunks, stopAudioPlayback, resumeAudioPlayback, getAudioPlaybackTime };

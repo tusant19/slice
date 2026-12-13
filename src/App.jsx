@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
 import './App.css'
-import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4 } from './components/FrameTools.js'
+import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4, getAudioPacketsOfFileForCaching, playAudioBufferChunks, stopAudioPlayback, resumeAudioPlayback, getAudioPlaybackTime } from './components/FrameTools.js'
+
+  // Ive tried my best to comment stuff but I often forgor
+  // I apolgize in advance for the large file but I was too lazy to make this project a spiderweb of imports
+  // also btw don't load large files in it's current state 
+  // it will not end well unless you have lots of ram (will be fixed in the future)
 
 function App() {
   const [testFile, setTestFile] = useState(null)
@@ -26,12 +31,18 @@ function App() {
   const [audioTrackCountState, setAudioTrackCountState] = useState(1)
 
   const [videoClips, setVideoClips] = useState([])
+  const videoClipsRef = useRef(videoClips)
+  videoClipsRef.current = videoClips
   const [audioClips, setAudioClips] = useState([])
+  const audioClipsRef = useRef(audioClips)
+  audioClipsRef.current = audioClips
   const projectFrameRateRef = useRef(30)
   const framesOfFilesRef = useRef({}) //object to store frames of files in bitmap format for caching, key is file name, value is array of frames
   const projectHeightRef = useRef(1080)
   const projectWidthRef = useRef(1920)
   const playTimerRef = useRef(null)
+  const playbackAudioTimeRef = useRef(0)
+  const playbackTimelineTimeRef = useRef(0)
   let multiplierToGetToHeightFromWidth = projectHeightRef.current / projectWidthRef.current
 
   const isDraggingClipRef = useRef(false)
@@ -52,6 +63,14 @@ function App() {
   const exportCanvasRef = useRef(null)
 
   const isPlayingRef = useRef(false)
+
+  const audioBuffersOfFilesRef = useRef(new Map())
+  const audioPlaybackRequestRef = useRef(0)
+  
+
+  const audioClipRefs = useRef([])
+  const selectedAudioClipRef = useRef(null)
+  const isDraggingAudioClipRef = useRef(false)
 
   function handleTestFileChange(event) {
     let file = event.target.files[0]
@@ -78,7 +97,8 @@ function App() {
       const cachedFile = framesOfFilesRef.current[clip.file.name]
       return { ...clip, cachedFrames: cachedFile.frames, frameRate: cachedFile.frameRate }
     })
-    exportToMp4(Math.max(0, ...videoClips.map(clip => clip.endTimeOnTimeline)), projectFrameRateRef.current, exportClips, exportCanvasRef.current, projectWidthRef.current, projectHeightRef.current)
+    const exportAudioClips = audioClips.map(clip => ({ ...clip, chunks: audioBuffersOfFilesRef.current.get(clip.file) }))
+    exportToMp4(Math.max(0, ...videoClips.map(clip => clip.endTimeOnTimeline), ...audioClips.map(clip => clip.endTimeOnTimeline)), projectFrameRateRef.current, exportClips, exportAudioClips, exportCanvasRef.current, projectWidthRef.current, projectHeightRef.current)
   }
 
   function handleTestFrameChange(event) {
@@ -144,13 +164,22 @@ function App() {
     return Math.round((Math.max(0, timelineX) / pixelsPerSecond) * frameRate) / frameRate
   }
 
+  function seekToTime(time) {
+    currentTimeRef.current = time
+    setCurrentTimeState(time)
+    if (isPlayingRef.current) {
+      playbackTimelineTimeRef.current = time
+      playbackAudioTimeRef.current = getAudioPlaybackTime()
+      scheduleAudioForPlayback()
+    }
+  }
+
   function handleTimelineClick(event) {
     const offsetX = window.innerWidth * 0.1
     console.log('Timeline clicked at position:', event.clientX)
     let clickX = Math.max(0, event.clientX - offsetX + getTimelineScrollLeft())
     console.log('Click X position:', clickX)
-    currentTimeRef.current = getTimeAtTimelineX(clickX)
-    setCurrentTimeState(currentTimeRef.current)
+    seekToTime(getTimeAtTimelineX(clickX))
   }
 
   useEffect(() => {
@@ -168,8 +197,7 @@ function App() {
         endXRef.current = Math.max(0, event.clientX - offsetX + getTimelineScrollLeft())
         const time = getTimeAtTimelineX(endXRef.current)
         console.log('current time: ' + time)
-        currentTimeRef.current = time
-        setCurrentTimeState(currentTimeRef.current)
+        seekToTime(time)
         timerRef.current = 0
       }
     })
@@ -185,8 +213,7 @@ function App() {
         } else {
           endXRef.current = event.clientX - offsetX + getTimelineScrollLeft()
         }
-        currentTimeRef.current = getTimeAtTimelineX(endXRef.current)
-        setCurrentTimeState(currentTimeRef.current)
+        seekToTime(getTimeAtTimelineX(endXRef.current))
         timerRef.current = 0
 
         
@@ -216,11 +243,9 @@ function App() {
 
     document.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') {
-        currentTimeRef.current = Math.max(0, currentTimeRef.current - 1 / projectFrameRateRef.current / 2)
-        setCurrentTimeState(currentTimeRef.current)
+        seekToTime(Math.max(0, currentTimeRef.current - 1 / projectFrameRateRef.current / 2))
       } else if (event.key === 'ArrowRight') {
-        currentTimeRef.current = currentTimeRef.current + 1 / projectFrameRateRef.current / 2
-        setCurrentTimeState(currentTimeRef.current)
+        seekToTime(currentTimeRef.current + 1 / projectFrameRateRef.current / 2)
       }
     })
   }, [])
@@ -236,11 +261,18 @@ function App() {
   }, [])
         
 
-  function handleVideoDrop(event) {
+  async function handleVideoDrop(event) {
     event.preventDefault()
     let fileIndex = event.dataTransfer.getData('text/plain')
     let file = filesRef.current[fileIndex]
     let dropFileDetails = fileDetails[fileIndex]
+    if (!file || !dropFileDetails) return
+    const innerTracksContainer = event.currentTarget.closest('.innerTracksContainer')
+    const timelineXScrollPx = innerTracksContainer.scrollLeft
+    const dropX = event.clientX - innerTracksContainer.getBoundingClientRect().left
+
+    //get audio
+    await handleAudioOfVideoAdd(file)
 
     //debug
     let allFileDetails = fileDetails.map((details, index) => {
@@ -260,9 +292,6 @@ function App() {
     // end debug
 
     
-    let innerTracksContainer = event.currentTarget.closest('.innerTracksContainer')
-    let timelineXScrollPx = innerTracksContainer.scrollLeft
-    let dropX = event.clientX - innerTracksContainer.getBoundingClientRect().left
     let clipDuration = dropFileDetails.duration
     let startTimeOnTimeline = (dropX + timelineXScrollPx) / pixelsPerSecond
     let endTimeOnTimeline = startTimeOnTimeline + clipDuration
@@ -335,6 +364,20 @@ function App() {
       }
       console.log('Dropped file:', file.name, 'at start time:', startTimeOnTimeline, 's, end time:', endTimeOnTimeline, 's')
       setVideoClips(prevClips => [...prevClips, newClip])
+    }
+    if (audioBuffersOfFilesRef.current.get(file)?.length) {
+      setAudioClips(prevClips => [...prevClips, {
+        title: file.name,
+        duration: clipDuration,
+        sourceDuration: clipDuration,
+        startTimeOnTimeline,
+        endTimeOnTimeline,
+        insideClipStartTime,
+        insideClipEndTime,
+        file,
+        trackIndex: 0,
+        type: 'audio',
+      }])
     }
   }
 
@@ -430,15 +473,37 @@ function App() {
     return time - leftover
   }
 
-  function handlePlay() {
-    if (playTimerRef.current) return
+  async function scheduleAudioForPlayback() {
+    const request = ++audioPlaybackRequestRef.current
+    stopAudioPlayback()
+    const playhead = currentTimeRef.current
+    const playbackStart = await resumeAudioPlayback()
+    if (request !== audioPlaybackRequestRef.current) return
+    playbackAudioTimeRef.current = playbackStart
+    playbackTimelineTimeRef.current = playhead
+    const clips = audioClipsRef.current.map(clip => ({
+      clip,
+      chunks: audioBuffersOfFilesRef.current.get(clip.file),
+    })).filter(({ clip, chunks }) => chunks?.length && Math.max(playhead, clip.startTimeOnTimeline) < clip.endTimeOnTimeline)
+    await Promise.all(clips.map(({ clip, chunks }) => {
+      if (request !== audioPlaybackRequestRef.current) return
+      const timelineStart = Math.max(playhead, clip.startTimeOnTimeline)
+      const sourceStart = clip.insideClipStartTime + timelineStart - clip.startTimeOnTimeline
+      return playAudioBufferChunks(chunks, sourceStart, clip.insideClipEndTime, timelineStart - playhead, playbackStart)
+    }))
+  }
+
+  async function handlePlay() {
+    if (playTimerRef.current || isPlayingRef.current) return
     isPlayingRef.current = true
+    await scheduleAudioForPlayback()
+    if (!isPlayingRef.current) return
     playTimerRef.current = setInterval(() => {
-      currentTimeRef.current = Math.min(duration, currentTimeRef.current + 1 / projectFrameRateRef.current / 2)
+      currentTimeRef.current = Math.min(duration, playbackTimelineTimeRef.current + getAudioPlaybackTime() - playbackAudioTimeRef.current)
       setCurrentTimeState(currentTimeRef.current)
       // if playhead near the right edge of the timeline and scroll available scroll the timeline to the right
       let offsetX = window.innerWidth * 0.1
-      let playHeadPosition = currentTimeRef.current * pixelsPerSecond - timelineScrollLeft
+      let playHeadPosition = currentTimeRef.current * pixelsPerSecond - getTimelineScrollLeft()
       // console.log('playHeadPosition:', playHeadPosition, 'timelineScrollLeft:', timelineScrollLeft, 'currentTime:', currentTimeRef.current)
       if (playHeadPosition >= window.innerWidth - offsetX - 50) {
         const innerTracksContainer = document.querySelector('.innerTracksContainer')
@@ -454,10 +519,12 @@ function App() {
   }
 
   function handlePause() {
+    isPlayingRef.current = false
+    audioPlaybackRequestRef.current++
+    stopAudioPlayback()
     if (playTimerRef.current) {
       clearInterval(playTimerRef.current)
       playTimerRef.current = null
-      isPlayingRef.current = false
     }
   } 
 
@@ -566,6 +633,10 @@ function App() {
 
         let dragDeltaTime = dragDeltaX / pixelsPerSecond
         if (dragDeltaX !== 0 && !didDragClipRef.current) {
+          if (selectedAudioClipRef.current !== null) {
+            audioClipRefs.current[selectedAudioClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+            selectedAudioClipRef.current = null
+          }
           if (selectedClipRef.current !== null) videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
           selectedClipRef.current = draggedClipIndexRef.current
           videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'block'
@@ -752,6 +823,10 @@ function App() {
 
   function handleVideoClipClick(clip) {
     console.log('Video clip clicked:', clip.title)
+    if (selectedAudioClipRef.current !== null) {
+      audioClipRefs.current[selectedAudioClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+      selectedAudioClipRef.current = null
+    }
     let indexOfGivenClip = videoClips.indexOf(clip)
     if (selectedClipRef.current === indexOfGivenClip) {
       //remove highlight
@@ -814,13 +889,17 @@ function App() {
   useEffect(() => {
     const handleTimelineClick = (event) => {
       let target = event.target
-      if (!target.closest('.videoClipWrapper') && target.closest('.innerTracksContainer')) {
+      if (!target.closest('.videoClipWrapper') && !target.closest('.audioClip') && target.closest('.innerTracksContainer')) {
         //deselect clip
         if (selectedClipRef.current !== null) {
           let clipIndex = selectedClipRef.current
           console.log('Deselecting clip at index:', clipIndex)
           videoClipRefs.current[clipIndex].querySelector('.clipSelectionBorder').style.display = 'none'
           selectedClipRef.current = null
+        }
+        if (selectedAudioClipRef.current !== null) {
+          audioClipRefs.current[selectedAudioClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+          selectedAudioClipRef.current = null
         }
       }
     }
@@ -837,7 +916,7 @@ function App() {
     const handleMouseDown = (event) => {
       let target = event.target
       let clipHandle = target.closest('.clipHandle')
-      if (clipHandle !== null) {
+      if (clipHandle !== null && !clipHandle.closest('.audioClip')) {
         didDragClipRef.current = true
         isAdjustingClipRef.current = true
         adjustingClipStartXRef.current = event.clientX
@@ -943,6 +1022,93 @@ function App() {
       document.removeEventListener('keydown', handleKeyDown)
     }
   }, [isPlayingRef.current])
+
+  async function handleAudioOfVideoAdd (file) {
+    if (audioBuffersOfFilesRef.current.has(file)) return
+    //call frameTools helpers to extract audio packets
+    let chunks = await getAudioPacketsOfFileForCaching(file)
+    audioBuffersOfFilesRef.current.set(file, chunks)
+  }
+
+  function handleAudioClipClick(event) {
+    const audioClip = event.target.closest('.audioClip')
+    const clickedClipIndex = Number(audioClip.dataset.clipIndex)
+    if (selectedClipRef.current !== null) {
+      videoClipRefs.current[selectedClipRef.current].querySelector('.clipSelectionBorder').style.display = 'none'
+      selectedClipRef.current = null
+    }
+    if (selectedAudioClipRef.current === clickedClipIndex) {
+      //deselect clip
+      selectedAudioClipRef.current = null
+      audioClip.querySelector('.clipSelectionBorder').style.display = 'none'
+    } else {
+      //deselect previous clip if any
+      if (selectedAudioClipRef.current !== null) {
+        let previousClipIndex = selectedAudioClipRef.current
+        audioClipRefs.current[previousClipIndex].querySelector('.clipSelectionBorder').style.display = 'none'
+      }
+      //select new clip
+      selectedAudioClipRef.current = clickedClipIndex
+      audioClipRefs.current[clickedClipIndex].querySelector('.clipSelectionBorder').style.display = 'block'
+    }
+  }
+
+  function handleAudioClipDrag() {
+    //do audio clip dragging
+  }
+
+  function handleAudioClipTrim() {
+    //do audio clip trimming
+  }
+
+  function handleAudioClipDrop() {
+    //do audio clip dropping
+  }
+
+  useEffect(() => {
+    const handleClick = (event) => {
+      if (event.target.closest('.audioClip')) {
+        handleAudioClipClick(event)
+      }
+    }
+    const handleMouseDown = (event) => {
+      if (event.target.closest('.audioClipHandle')) {
+        handleAudioClipTrim()
+      } else if (event.target.closest('.audioClip')) {
+        handleAudioClipDrag()
+      }
+    }
+    const handleDoubleClick = (event) => {
+      if (event.target.closest('.audioClip')) {
+        handleAudioClipTrim()
+      }
+    }
+    const handleDragOver = (event) => {
+      if (event.target.closest('.audioTrack')) {
+        event.preventDefault()
+      }
+    }
+    const handleDrop = (event) => {
+      if (event.target.closest('.audioTrack')) {
+        event.preventDefault()
+        handleAudioClipDrop()
+      }
+    }
+
+    document.addEventListener('click', handleClick)
+    document.addEventListener('mousedown', handleMouseDown)
+    document.addEventListener('dblclick', handleDoubleClick)
+    document.addEventListener('dragover', handleDragOver)
+    document.addEventListener('drop', handleDrop)
+
+    return () => {
+      document.removeEventListener('click', handleClick)
+      document.removeEventListener('mousedown', handleMouseDown)
+      document.removeEventListener('dblclick', handleDoubleClick)
+      document.removeEventListener('dragover', handleDragOver)
+      document.removeEventListener('drop', handleDrop)
+    }
+  }, [])
 
   return (
     <div className='masterContainer'>
@@ -1054,11 +1220,14 @@ function App() {
               <div className='audioTracksContainer' style={{ minWidth: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond) }}>
                 
                 {Array.from({ length: audioTrackCountState }, (_, index) => (
-                  <div key={index} className='audioTrack' style={{ minHeight: '7vh', minWidth: '100%' }}>
+                  <div key={index} className='audioTrack' style={{ minHeight: '7vh', minWidth: '100%', position: 'relative' }}>
                     <div className='trackDivider' style={{ height: '1px', minWidth: '100%', backgroundColor: 'var(--border-dark-2)' }}></div>
-                    {audioClips.map((clip, clipIndex) => (
-                      <div key={clipIndex} className='audioClip'>
-                        <p>Audio Clip {clipIndex + 1}</p>
+                    {audioClips.filter((clip) => clip.trackIndex === index).map((clip, clipIndex) => (
+                      <div key={clipIndex} ref={(el) => audioClipRefs.current[audioClips.indexOf(clip)] = el} className='audioClip' data-clip-index={audioClips.indexOf(clip)} style={{ position: 'absolute', left: clip.startTimeOnTimeline * pixelsPerSecond, width: clip.duration * pixelsPerSecond, height: '100%', backgroundColor: 'var(--highlight-light-blue)', overflow: 'hidden' }}>
+                        <div className='clipHandle audioClipHandle leftHandle' data-handle='left' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize', zIndex: 2 }}></div>
+                        <p>{clip.title}</p>
+                        <div className='clipHandle audioClipHandle rightHandle' data-handle='right' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize', zIndex: 2 }}></div>
+                        <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 1 }}></div>
                       </div>
                     ))}
                     
