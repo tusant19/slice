@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import './App.css'
 import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, drawFrameAtIndex, exportToMp4, getAudioPacketsOfFileForCaching, playAudioBufferChunks, stopAudioPlayback, resumeAudioPlayback, getAudioPlaybackTime } from './components/FrameTools.js'
 
@@ -8,6 +8,8 @@ import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, drawFr
   // it will not end well unless you have lots of ram (will be fixed in the future)
 
 function App() {
+  const renderStartedAtRef = useRef(performance.now())
+  renderStartedAtRef.current = performance.now()
   const [testFile, setTestFile] = useState(null)
   const [testFrame, setTestFrame] = useState(0)
   const [page, setPage] = useState("edit")
@@ -43,6 +45,7 @@ function App() {
   const playTimerRef = useRef(null)
   const playbackAudioTimeRef = useRef(0)
   const playbackTimelineTimeRef = useRef(0)
+  const playbackClockReadyRef = useRef(false)
   let multiplierToGetToHeightFromWidth = projectHeightRef.current / projectWidthRef.current
 
   const isDraggingClipRef = useRef(false)
@@ -69,13 +72,28 @@ function App() {
   const audioBuffersOfFilesRef = useRef(new Map())
   const audioPlaybackRequestRef = useRef(0)
   const frameRenderRequestRef = useRef(0)
-  const prefetchedNextVideoClipRef = useRef(null)
   
 
   const audioClipRefs = useRef([])
   const selectedAudioClipRef = useRef(null)
   const isDraggingAudioClipRef = useRef(false)
   const audioClipInteractionRef = useRef(null)
+
+  useLayoutEffect(() => {
+    const renderMs = performance.now() - renderStartedAtRef.current
+    if (renderMs > 100) console.warn('[editor] slow render/commit', { renderMs: Math.round(renderMs), time: currentTimeRef.current, videoClips: videoClips.length })
+  })
+
+  useEffect(() => {
+    let lastTick = performance.now()
+    const timer = window.setInterval(() => {
+      const now = performance.now()
+      const delayMs = now - lastTick - 100
+      if (delayMs > 100) console.warn('[editor] main-thread stall', { delayMs: Math.round(delayMs), time: currentTimeRef.current })
+      lastTick = now
+    }, 100)
+    return () => clearInterval(timer)
+  }, [])
 
   function handleTestFileChange(event) {
     let file = event.target.files[0]
@@ -463,7 +481,12 @@ function App() {
 
   useEffect(() => {
     const renderRequest = ++frameRenderRequestRef.current
-    const animationFrame = requestAnimationFrame(() => displayFrameAtCurrentTime(renderRequest).catch(error => console.error('Could not display video frame:', error)))
+    const scheduledAt = performance.now()
+    const animationFrame = requestAnimationFrame(() => {
+      const delayMs = performance.now() - scheduledAt
+      if (delayMs > 100) console.warn('[preview] delayed animation frame', { delayMs: Math.round(delayMs), time: currentTimeRef.current })
+      displayFrameAtCurrentTime(renderRequest).catch(error => console.error('Could not display video frame:', error))
+    })
     return () => cancelAnimationFrame(animationFrame)
   }, [currentTimeRef.current, videoClips]);
 
@@ -476,11 +499,12 @@ function App() {
   async function scheduleAudioForPlayback() {
     const request = ++audioPlaybackRequestRef.current
     stopAudioPlayback()
-    const playhead = currentTimeRef.current
     const playbackStart = await resumeAudioPlayback()
     if (request !== audioPlaybackRequestRef.current) return
+    const playhead = currentTimeRef.current
     playbackAudioTimeRef.current = playbackStart
     playbackTimelineTimeRef.current = playhead
+    playbackClockReadyRef.current = true
     const clips = audioClipsRef.current.map(clip => ({
       clip,
       chunks: audioBuffersOfFilesRef.current.get(clip.file),
@@ -493,28 +517,17 @@ function App() {
     }))
   }
 
-  function prefetchVideoFrame(clip, time) {
-    const frameRate = framesOfFilesRef.current[clip.file.name]?.frameRate
-    if (!frameRate) return
-    drawFrameAtIndex(clip.file, Math.floor(time * frameRate), frameRate, null, undefined, true)
-      .catch(error => console.error('Could not prefetch clip frame:', error))
-  }
-
   async function handlePlay() {
     if (playTimerRef.current || isPlayingRef.current) return
-    prefetchedNextVideoClipRef.current = null
-    const activeClip = videoClipsRef.current.find(clip => currentTimeRef.current >= clip.startTimeOnTimeline && currentTimeRef.current < clip.endTimeOnTimeline)
-    if (activeClip) prefetchVideoFrame(activeClip, activeClip.insideClipStartTime + currentTimeRef.current - activeClip.startTimeOnTimeline)
     isPlayingRef.current = true
-    await scheduleAudioForPlayback()
-    if (!isPlayingRef.current) return
+    playbackClockReadyRef.current = false
+    const startTime = currentTimeRef.current
+    const startTimestamp = performance.now()
     playTimerRef.current = setInterval(() => {
-      currentTimeRef.current = Math.min(duration, playbackTimelineTimeRef.current + getAudioPlaybackTime() - playbackAudioTimeRef.current)
-      const nextClip = videoClipsRef.current.reduce((next, clip) => clip.startTimeOnTimeline > currentTimeRef.current && (!next || clip.startTimeOnTimeline < next.startTimeOnTimeline) ? clip : next, null)
-      if (nextClip && nextClip.startTimeOnTimeline - currentTimeRef.current <= 1 && prefetchedNextVideoClipRef.current !== nextClip) {
-        prefetchedNextVideoClipRef.current = nextClip
-        prefetchVideoFrame(nextClip, nextClip.insideClipStartTime)
-      }
+      const time = playbackClockReadyRef.current
+        ? playbackTimelineTimeRef.current + getAudioPlaybackTime() - playbackAudioTimeRef.current
+        : startTime + (performance.now() - startTimestamp) / 1000
+      currentTimeRef.current = Math.min(duration, time)
       setCurrentTimeState(currentTimeRef.current)
       // if playhead near the right edge of the timeline and scroll available scroll the timeline to the right
       let offsetX = window.innerWidth * 0.1
@@ -531,10 +544,17 @@ function App() {
         handlePause()
       }
     }, 1000 / projectFrameRateRef.current)
+    try {
+      await scheduleAudioForPlayback()
+    } catch (error) {
+      console.error('Could not schedule audio playback:', error)
+      handlePause()
+    }
   }
 
   function handlePause() {
     isPlayingRef.current = false
+    playbackClockReadyRef.current = false
     audioPlaybackRequestRef.current++
     stopAudioPlayback()
     if (playTimerRef.current) {
