@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import './App.css'
-import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, getFramesOfFileForCaching, drawCachedFrameOnCanvas, exportToMp4, getAudioPacketsOfFileForCaching, playAudioBufferChunks, stopAudioPlayback, resumeAudioPlayback, getAudioPlaybackTime } from './components/FrameTools.js'
+import { drawFrameOnCanvas, setCanvasSize, getFileDetails, getCanvasSize, drawFrameAtIndex, exportToMp4, getAudioPacketsOfFileForCaching, playAudioBufferChunks, stopAudioPlayback, resumeAudioPlayback, getAudioPlaybackTime } from './components/FrameTools.js'
 
   // Ive tried my best to comment stuff but I often forgor
   // I apolgize in advance for the large file but I was too lazy to make this project a spiderweb of imports
@@ -37,7 +37,7 @@ function App() {
   const audioClipsRef = useRef(audioClips)
   audioClipsRef.current = audioClips
   const projectFrameRateRef = useRef(30)
-  const framesOfFilesRef = useRef({}) //object to store frames of files in bitmap format for caching, key is file name, value is array of frames
+  const framesOfFilesRef = useRef({})
   const projectHeightRef = useRef(1080)
   const projectWidthRef = useRef(1920)
   const playTimerRef = useRef(null)
@@ -66,6 +66,7 @@ function App() {
 
   const audioBuffersOfFilesRef = useRef(new Map())
   const audioPlaybackRequestRef = useRef(0)
+  const frameRenderRequestRef = useRef(0)
   
 
   const audioClipRefs = useRef([])
@@ -94,8 +95,7 @@ function App() {
       return
     }
     const exportClips = videoClips.map(clip => {
-      const cachedFile = framesOfFilesRef.current[clip.file.name]
-      return { ...clip, cachedFrames: cachedFile.frames, frameRate: cachedFile.frameRate }
+      return { ...clip, frameRate: framesOfFilesRef.current[clip.file.name].frameRate }
     })
     const exportAudioClips = audioClips.map(clip => ({ ...clip, chunks: audioBuffersOfFilesRef.current.get(clip.file) }))
     exportToMp4(Math.max(0, ...videoClips.map(clip => clip.endTimeOnTimeline), ...audioClips.map(clip => clip.endTimeOnTimeline)), projectFrameRateRef.current, exportClips, exportAudioClips, exportCanvasRef.current, projectWidthRef.current, projectHeightRef.current)
@@ -116,13 +116,9 @@ function App() {
       filesRef.current.push(file)
       let fileDetails = await getFileDetails(file, null)
       
+      framesOfFilesRef.current[file.name] = { frameRate: fileDetails.frameRate }
       setFileDetails(prevDetails => [...prevDetails, fileDetails])
       console.log('File details:', fileDetails)
-      let framesToCache = await getFramesOfFileForCaching(file, fileDetails.duration, fileDetails.frameRate)
-      framesOfFilesRef.current[file.name] = {
-        frameRate: fileDetails.frameRate,
-        frames: framesToCache
-      }
     }
   }
   
@@ -242,10 +238,11 @@ function App() {
 
 
     document.addEventListener('keydown', (event) => {
+      // Preview frames are project-frame-synced, so half-frame steps repeat images.
       if (event.key === 'ArrowLeft') {
-        seekToTime(Math.max(0, currentTimeRef.current - 1 / projectFrameRateRef.current / 2))
+        seekToTime(Math.max(0, currentTimeRef.current - 1 / projectFrameRateRef.current))
       } else if (event.key === 'ArrowRight') {
-        seekToTime(currentTimeRef.current + 1 / projectFrameRateRef.current / 2)
+        seekToTime(currentTimeRef.current + 1 / projectFrameRateRef.current)
       }
     })
   }, [])
@@ -381,7 +378,7 @@ function App() {
     }
   }
 
-  function displayFrameAtCurrentTime() {
+  async function displayFrameAtCurrentTime(renderRequest) {
     let canvasSize = getCanvasSize(editCanvasRef.current)
     const previewArea = editCanvasRef.current.parentElement
     const areaBounds = previewArea.getBoundingClientRect()
@@ -411,8 +408,7 @@ function App() {
         let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
         if (framesOfFile) {
           let frameIndex = Math.floor(timeInClip * framesOfFile.frameRate)
-          let frameToDraw = framesOfFile.frames[frameIndex]
-          drawCachedFrameOnCanvas(frameToDraw, ctx)
+          await drawFrameAtIndex(fileFromFiles, frameIndex, framesOfFile.frameRate, ctx, () => renderRequest === frameRenderRequestRef.current)
         } else {
           console.error('No cached frames found for file:', fileFromFiles.name)
           // draw text that says "The file is still loading, please wait..." on the canvas with white background
@@ -437,11 +433,9 @@ function App() {
           let timeInClip = currentTimeRef.current - clip.startTimeOnTimeline + clip.insideClipStartTime;
           timeInClip = timeSyncedWithFrameRate(timeInClip)
           let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
-          console.log('framesOfFile:', framesOfFile)
           if (framesOfFile) {
             let frameIndex = Math.floor(timeInClip * framesOfFile.frameRate)
-            let frameToDraw = framesOfFile.frames[frameIndex]
-            drawCachedFrameOnCanvas(frameToDraw, ctx)
+            await drawFrameAtIndex(fileFromFiles, frameIndex, framesOfFile.frameRate, ctx, () => renderRequest === frameRenderRequestRef.current)
           } else {
             console.log('No cached frames found for file:', fileFromFiles.name)
             // draw text that says "The file is still loading, please wait..." on the canvas with white background
@@ -464,7 +458,9 @@ function App() {
   }
 
   useEffect(() => {
-    displayFrameAtCurrentTime();
+    const renderRequest = ++frameRenderRequestRef.current
+    const animationFrame = requestAnimationFrame(() => displayFrameAtCurrentTime(renderRequest).catch(error => console.error('Could not display video frame:', error)))
+    return () => cancelAnimationFrame(animationFrame)
   }, [currentTimeRef.current, videoClips]);
 
   function timeSyncedWithFrameRate(time) {
@@ -538,9 +534,9 @@ function App() {
     let partialCanvasWidth = canvasWidth 
     let totalCanvases = fullCanvases + (partialCanvasWidth > 0 ? 1 : 0)
     let canvases = []
-    let frames = framesOfFilesRef?.current[clip.file.name]?.frames 
+    let frameRate = framesOfFilesRef.current[clip.file.name]?.frameRate
     // if frames are not cached yet, return a loading canvas
-    if (!frames) {
+    if (!frameRate) {
       let loadingCanvas = (<canvas key={0} width={clipWidth} height={canvasHeight} ref={(el) => {
         if (el) {
           let ctx = el.getContext('2d')
@@ -570,18 +566,30 @@ function App() {
     let timestamps = []
     for (let i = 0; i < totalCanvases; i++) {
       let timestamp = clip.insideClipStartTime + (i / totalCanvases) * clip.duration
-      let frameIndex = Math.floor(timestamp * framesOfFilesRef.current[clip.file.name].frameRate)
+      let frameIndex = Math.floor(timestamp * frameRate)
       timestamps.push(frameIndex)
     }
     for (let i = 0; i < totalCanvases; i++) {
       let width = (i === totalCanvases - 1 && partialCanvasWidth > 0) ? partialCanvasWidth : canvasWidth 
       let canvas = (<canvas key={i} width={width} height={canvasHeight} ref={(el) => {
         if (el) {
-          let ctx = el.getContext('2d')
-          setCanvasSize(ctx, width, canvasHeight)
+          const bounds = el.getBoundingClientRect()
+          const timelineBounds = el.closest('.innerTracksContainer')?.getBoundingClientRect()
+          if (bounds.right < (timelineBounds?.left ?? 0) || bounds.left > (timelineBounds?.right ?? window.innerWidth)) return
           let frameIndex = timestamps[i]
-          let frameToDraw = frames[frameIndex]
-          drawCachedFrameOnCanvas(frameToDraw, ctx)
+          if (el.width !== Math.round(width) || el.height !== Math.round(canvasHeight)) {
+            let ctx = el.getContext('2d')
+            setCanvasSize(ctx, width, canvasHeight)
+            delete el.dataset.frameIndex
+          }
+          if (el.dataset.frameIndex !== String(frameIndex) && el.dataset.requestedFrameIndex !== String(frameIndex)) {
+            const requestedFrameIndex = String(frameIndex)
+            el.dataset.requestedFrameIndex = requestedFrameIndex
+            drawFrameAtIndex(clip.file, frameIndex, frameRate, el.getContext('2d'), () => el.dataset.requestedFrameIndex === requestedFrameIndex)
+              .then(drawn => { if (drawn) el.dataset.frameIndex = requestedFrameIndex })
+              .catch(error => console.error('Could not draw clip thumbnail:', error))
+              .finally(() => { if (el.dataset.requestedFrameIndex === requestedFrameIndex) delete el.dataset.requestedFrameIndex })
+          }
         }
       }}></canvas>)
       canvases.push(canvas)
