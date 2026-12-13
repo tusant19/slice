@@ -338,9 +338,13 @@ function App() {
 
   function displayFrameAtCurrentTime() {
     let canvasSize = getCanvasSize(editCanvasRef.current)
-    if (canvasSize.width < window.innerWidth * 0.6 || canvasSize.height < window.innerHeight * 0.4) {
-      let width = window.innerWidth * 0.5
-      let height = width * multiplierToGetToHeightFromWidth
+    const previewArea = editCanvasRef.current.parentElement
+    const areaBounds = previewArea.getBoundingClientRect()
+    const canvasBounds = editCanvasRef.current.getBoundingClientRect()
+    const maxHeight = areaBounds.bottom - canvasBounds.top
+    const width = Math.floor(Math.min(previewArea.clientWidth, maxHeight / multiplierToGetToHeightFromWidth))
+    const height = Math.floor(width * multiplierToGetToHeightFromWidth)
+    if (canvasSize.width !== width || canvasSize.height !== height) {
       let ctx = editCanvasRef.current.getContext('2d')
       setCanvasSize(ctx, width, height)
     }
@@ -654,10 +658,63 @@ function App() {
     }
 
     const handleMouseUp = (event) => {
+      const draggedClipIndex = draggedClipIndexRef.current
       if (isDraggingClipRef.current) {
         isDraggingClipRef.current = false
-        draggedClipIndexRef.current = null
       }
+      draggedClipIndexRef.current = null
+      if (draggedClipIndex === null) return
+
+      //check if overlapping clips after move
+      setVideoClips(prevClips => {
+        return prevClips.map((clip, index) => {
+          if (index === draggedClipIndex) {
+            let newStartTime = clip.startTimeOnTimeline
+            let newEndTime = clip.endTimeOnTimeline
+            let clipDuration = clip.endTimeOnTimeline - clip.startTimeOnTimeline
+            let overlappingClip = prevClips.find((otherClip, otherIndex) => {
+              if (otherIndex === index) return false
+              if (otherClip.trackIndex !== clip.trackIndex) return false
+              return newStartTime < otherClip.endTimeOnTimeline && newEndTime > otherClip.startTimeOnTimeline
+            })
+            if (overlappingClip) {
+              //if only partially overlapping, snap to the closest edge of the overlapping clip
+              if (newStartTime < overlappingClip.startTimeOnTimeline && newEndTime < overlappingClip.endTimeOnTimeline) {
+                //snap to the left edge of the overlapping clip
+                newEndTime = overlappingClip.startTimeOnTimeline
+                newStartTime = newEndTime - clipDuration
+              } else if (newStartTime > overlappingClip.startTimeOnTimeline && newEndTime > overlappingClip.endTimeOnTimeline) {
+                //snap to the right edge of the overlapping clip
+                newStartTime = overlappingClip.endTimeOnTimeline
+                newEndTime = newStartTime + clipDuration
+              } else {
+                //if fully overlapping find next open track or if none create one and move the clip to that track
+                let availableTrackIndex = -1
+                for (let i = clip.trackIndex + 1; i < videoTrackCount.current; i++) {
+                  let isTrackOverlapping = prevClips.some((otherClip, otherIndex) => {
+                    if (otherIndex === index) return false
+                    if (otherClip.trackIndex !== i) return false
+                    return newStartTime < otherClip.endTimeOnTimeline && newEndTime > otherClip.startTimeOnTimeline
+                  })
+                  if (!isTrackOverlapping) {
+                    availableTrackIndex = i
+                    break
+                  }
+                }
+                if (availableTrackIndex === -1) {
+                  //no available track, add a new track
+                  videoTrackCount.current += 1
+                  setVideoTrackCountState(videoTrackCount.current)
+                  availableTrackIndex = videoTrackCount.current - 1
+                }
+                return { ...clip, trackIndex: availableTrackIndex }
+              }
+              return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime }
+            }
+          }
+          return clip
+        })
+      })
     }
 
     document.addEventListener('mousedown', handleMouseDown)
@@ -749,11 +806,11 @@ function App() {
     selectedClipRef.current = null
   }
 
-  //monitor for click on timeline to deselect clip if clicked outside of any clip
+  //monitor for click on timeline to deselect clip if clicked outside of any clip but only on the timeline area
   useEffect(() => {
     const handleTimelineClick = (event) => {
       let target = event.target
-      if (!target.closest('.videoClipWrapper')) {
+      if (!target.closest('.videoClipWrapper') && target.closest('.innerTracksContainer')) {
         //deselect clip
         if (selectedClipRef.current !== null) {
           let clipIndex = selectedClipRef.current
