@@ -861,6 +861,10 @@ function App() {
               let expandableRight = clip.expandableRight
               if (clipHandleRef.current === 'left') {
                 let delta = Math.min(clip.duration - minDuration, Math.max(-Math.min(clip.startTimeOnTimeline, clip.insideClipStartTime), timeWithoutLeftover))
+                let previousClipEnd = Math.max(0, ...prevClips
+                  .filter((otherClip, otherIndex) => otherIndex !== index && otherClip.trackIndex === clip.trackIndex && otherClip.endTimeOnTimeline <= clip.startTimeOnTimeline)
+                  .map(otherClip => otherClip.endTimeOnTimeline))
+                delta = Math.max(delta, previousClipEnd - clip.startTimeOnTimeline)
                 newStartTime += delta
                 newInsideClipStartTime += delta
                 if (newInsideClipStartTime > 0) {
@@ -870,7 +874,10 @@ function App() {
                   expandableLeft = false;
                 }
               } else if (clipHandleRef.current === 'right') {
-                let maxDelta = (clip.sourceDuration || clip.insideClipEndTime) - clip.insideClipEndTime
+                let nextClipStart = Math.min(Infinity, ...prevClips
+                  .filter((otherClip, otherIndex) => otherIndex !== index && otherClip.trackIndex === clip.trackIndex && otherClip.startTimeOnTimeline >= clip.endTimeOnTimeline)
+                  .map(otherClip => otherClip.startTimeOnTimeline))
+                let maxDelta = Math.min((clip.sourceDuration || clip.insideClipEndTime) - clip.insideClipEndTime, nextClipStart - clip.endTimeOnTimeline)
                 let delta = Math.max(minDuration - clip.duration, Math.min(maxDelta, timeWithoutLeftover))
                 newEndTime += delta
                 newInsideClipEndTime += delta
