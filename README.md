@@ -12,6 +12,8 @@ and to have features that other in browser editors *cough* a certain editing app
  <li>The project is in it's very very early stages and feature's are highly limited</li>
  <li>It currently is hard set to 30fps</li>
  <li>If your pc is a potato from 2012 pls don't attempt to do heavy stuff in this (it will probably cause a lot of stuttering)</li>
+ <li>There may be a slight delay the first time you click play or the first time you hit a clip while playing (this is due to having to only keep very little cached at a time to not blow up ur pc)</li>
+ <li>Exporting currently doesn't have a visual progress indicator but shoul still work</li>
 
 <h3>Current features</h3>
  <li>Video file importing</li>
