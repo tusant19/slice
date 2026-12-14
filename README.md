@@ -19,3 +19,4 @@ and to have features that other in browser editors *cough* a certain editing app
  <li> Adding tracks and moving clips on and between them</li>
  <li> Cutting clips</li>
  <li> Resizing clips</li>
+ <li> Exporting</li>
