@@ -13,9 +13,9 @@ IMPORTANT:
  - If your pc is a potato from 2012 pls don't attempt to do heavy stuff in this (it will probably heavy stuttering)
 
 <h3>Current features</h3>
- - Video file importing
- - Dragging and dropping the imported files onto the timeline and having the clips added for both video and audio
- - Selecting clips
- - Adding tracks and moving clips on and between them
- - Cutting clips
- - Resizing clips
+ <li>Video file importing</li>
+ <li> Dragging and dropping the imported files onto the timeline and having the clips added for both video and audio</li>
+ <li> Selecting clips</li>
+ <li> Adding tracks and moving clips on and between them</li>
+ <li> Cutting clips</li>
+ <li> Resizing clips</li>
