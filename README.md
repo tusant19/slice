@@ -1,4 +1,5 @@
-<h2>Santtu's Live Interactive Collaborative Editing or SLICE: A in browser video editor</h2>
+<h2>Santtu's Live Interactive Collaborative Editing or SLICE: A in browser collaborative video editor</h2>
+<p>Made using react and in the future express. Inspired by the pain of having to use in browser video editors</p> 
 <p>This project aims to in the future be a in browser video editor with live collaboration
 and to have features that other in browser editors *cough* a certain editing app by Microsoft *cough* are missing like for example keyframes.</p>
 
