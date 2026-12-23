@@ -269,17 +269,6 @@ function App() {
     })
   }, [])
 
-  useEffect(() => {
-    //monitor for timeline scroll x
-    const innerTracksContainer = document.querySelector('.innerTracksContainer')
-    if (innerTracksContainer) {
-      innerTracksContainer.addEventListener('scroll', () => {
-        setTimelineScrollLeft(innerTracksContainer.scrollLeft)
-      })
-    }
-  }, [])
-        
-
   async function handleVideoDrop(event) {
     event.preventDefault()
     let fileIndex = event.dataTransfer.getData('text/plain')
@@ -1350,7 +1339,7 @@ function App() {
                 </div>
               ))}
             </div>
-            <div className='innerTracksContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '90vw' , overflowX: 'auto', overflowY: 'visible', position: 'relative'}}>
+            <div className='innerTracksContainer' onScroll={(event) => setTimelineScrollLeft(event.currentTarget.scrollLeft)} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '90vw' , overflowX: 'auto', overflowY: 'visible', position: 'relative'}}>
               <div className='videoTracksContainer'  style={{ minWidth: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond) }}>
                 
                 {Array.from({ length: videoTrackCountState }, (_, index) => videoTrackCountState - index - 1).map((trackIndex) => (
