@@ -79,6 +79,8 @@ function App() {
   const isDraggingAudioClipRef = useRef(false)
   const audioClipInteractionRef = useRef(null)
 
+  const audioClipElementsRef = useRef(new WeakMap())
+
   useLayoutEffect(() => {
     const renderMs = performance.now() - renderStartedAtRef.current
     if (renderMs > 100) console.warn('[editor] slow render/commit', { renderMs: Math.round(renderMs), time: currentTimeRef.current, videoClips: videoClips.length })
@@ -640,6 +642,73 @@ function App() {
     clipCanvasElementsRef.current.set(clip, { key: cacheKey, element })
     return element
   }
+
+
+  function audioCanvasHandler(clip, clipIndex) {
+    let clipDuration = clip.duration
+    let clipWidth = clipDuration * pixelsPerSecond
+    let canvasHeight = window.innerHeight * 0.07
+    let canvasWidth = clipWidth
+    const cacheKey = [clipIndex, clipWidth, canvasHeight, canvasWidth, timelineScrollLeft].join(':')
+    const cached = audioClipElementsRef.current.get(clip)
+    if (cached?.key === cacheKey) return cached.element
+
+    console.log('clip:', clip)
+    console.log('clipWidth:', clipWidth)
+    console.log('canvasHeight:', canvasHeight)
+    console.log('canvasWidth:', canvasWidth)
+
+    let chunks = audioBuffersOfFilesRef.current.get(clip.file)
+    console.log('chunks:', chunks)
+    console.log('chunk1:', chunks?.[0]?.buffer)
+    let peaks = new Float32Array(Math.ceil(clipWidth))
+    for (let chunk of chunks) {
+      let audio = chunk.buffer.getChannelData(0)
+      let step = Math.ceil(chunk.buffer.sampleRate / pixelsPerSecond)
+      for (let j = 0; j < audio.length; j += step) {
+        let x = Math.floor((chunk.timestamp + j / chunk.buffer.sampleRate - clip.insideClipStartTime) * pixelsPerSecond)
+        if (x >= 0 && x < peaks.length) {
+          for (let k = j; k < Math.min(j + step, audio.length); k++) {
+            peaks[x] = Math.max(peaks[x], Math.abs(audio[k]))
+          }
+        }
+      }
+    }
+
+    let canvas = (<canvas key={clipIndex} width={clipWidth} height={canvasHeight} ref={(el) => {
+      if (el) {
+        let waveformBgColor = '#aecaff'
+        let waveformColor = '#6071bf'
+        let ctx = el.getContext('2d')
+        setCanvasSize(ctx, clipWidth, canvasHeight)
+        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.fillStyle = waveformBgColor;
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        ctx.strokeStyle = waveformColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 0; i < peaks.length; i++) {
+          let amplitude = peaks[i] * canvasHeight / 2
+          ctx.moveTo(i, canvasHeight / 2 - amplitude)
+          ctx.lineTo(i, canvasHeight / 2 + amplitude)
+        }
+        ctx.stroke()
+      }
+    }}></canvas>)
+
+    const element = (
+      <div key={clipIndex} className='audioClipContainer' style={{ display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', minHeight: canvasHeight, width: clipWidth }}>
+        <div className='audioClipWrapper' style={{ width: canvasWidth, height: canvasHeight }}>
+          {canvas}
+        </div>
+      </div>
+    )
+    audioClipElementsRef.current.set(clip, { key: cacheKey, element })
+    return element
+  }
+
+
+
 
   // monitor for mouse events on clipCanvasWrapper
   // and if mouse is down and moving update the clips start time by the amount it moved
@@ -1255,10 +1324,6 @@ function App() {
       document.removeEventListener('drop', handleAudioClipDrop)
     }
   }, [fileDetails, pixelsPerSecond])
-
-  function audioCanvasHandler(clip, clipIndex) {
-    
-  }
 
   return (
     <div className='masterContainer'>
