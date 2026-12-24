@@ -715,11 +715,7 @@ function App() {
   // and update the clips end time by the same amount
   useEffect(() => {
 
-    let timer = setInterval(() => {
-      if (isDraggingClipRef.current) {
-        timerForClipMovingRef.current += 20
-      }
-    }, 20)
+    let lastPointerX = 0
 
     const handleMouseDown = (event) => {
       let target = event.target
@@ -731,17 +727,20 @@ function App() {
         didDragClipRef.current = false
         draggedClipIndexRef.current = Number(clipWrapper.dataset.clipIndex)
         let timeLineScrollLeft = getTimelineScrollLeft()
+        lastPointerX = event.clientX
         clipDragStartXRef.current = event.clientX + timeLineScrollLeft
         clipDragStartYRef.current = event.clientY
       }
     }
 
     const handleMouseMove = (event) => {
+      lastPointerX = event.clientX
       if (isDraggingClipRef.current && timerForClipMovingRef.current >= 40) {
         timerForClipMovingRef.current = 0
         let timeLineScrollLeft = getTimelineScrollLeft()
         let dragDeltaY = event.clientY - clipDragStartYRef.current
         let dragDeltaX = event.clientX + timeLineScrollLeft - clipDragStartXRef.current
+        if (dragDeltaX === 0 && Math.abs(dragDeltaY) <= window.innerHeight * 0.06) return
 
         let dragDeltaTime = dragDeltaX / pixelsPerSecond
         if (dragDeltaX !== 0 && !didDragClipRef.current) {
@@ -765,25 +764,6 @@ function App() {
                   newStartTime = 0
                   newEndTime = newStartTime + (clip.endTimeOnTimeline - clip.startTimeOnTimeline)
                 }
-                // scroll the timeline so that the the start or end of the clip fits into view depending on movement direction
-                if (dragDeltaTime < 0) {
-                  //moving left, check if start of clip is out of view
-                  if (newStartTime * pixelsPerSecond < timeLineScrollLeft) {
-                    let innerTracksContainer = document.querySelector('.innerTracksContainer')
-                    if (innerTracksContainer) {
-                      innerTracksContainer.scrollLeft = newStartTime * pixelsPerSecond
-                    }
-                  }
-                } else {
-                  //moving right, check if end of clip is out of view
-                  if (newEndTime * pixelsPerSecond > timeLineScrollLeft + window.innerWidth * 0.9) {
-                    let innerTracksContainer = document.querySelector('.innerTracksContainer')
-                    if (innerTracksContainer) {
-                      innerTracksContainer.scrollLeft = newEndTime * pixelsPerSecond - window.innerWidth * 0.9
-                    }
-                  }
-                }
-                  
                 return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime }
               }
               return clip
@@ -797,7 +777,7 @@ function App() {
           // check if there is a track above or below to move to
           if (dragDeltaY > 0) {
             // moving down, check if there is a track below
-            let currentTrackIndex = videoClips[draggedClipIndexRef.current].trackIndex
+            let currentTrackIndex = videoClipsRef.current[draggedClipIndexRef.current].trackIndex
             if (currentTrackIndex > 0) {
               // move clip to track below
               setVideoClips(prevClips => {
@@ -812,7 +792,7 @@ function App() {
             }
           } else {
             // moving up, check if there is a track above
-            let currentTrackIndex = videoClips[draggedClipIndexRef.current].trackIndex
+            let currentTrackIndex = videoClipsRef.current[draggedClipIndexRef.current].trackIndex
             if (currentTrackIndex < videoTrackCount.current - 1) {
               // move clip to track above
               setVideoClips(prevClips => {
@@ -843,6 +823,42 @@ function App() {
         }
       }
     }
+
+    const handleAutoScroll = () => {
+      const container = document.querySelector('.innerTracksContainer')
+      if (!container) return
+      const bounds = container.getBoundingClientRect()
+      const previousScrollLeft = container.scrollLeft
+      if (lastPointerX < bounds.left + 40) {
+        container.scrollLeft -= Math.min(10, bounds.left + 40 - lastPointerX)
+      } else if (lastPointerX > bounds.right - 40) {
+        container.scrollLeft += Math.min(10, lastPointerX - bounds.right + 40)
+      }
+      const scrollDelta = container.scrollLeft - previousScrollLeft
+      if (!scrollDelta) return
+      const deltaTime = scrollDelta / pixelsPerSecond
+      setVideoClips(clips => clips.map((clip, index) => {
+        if (index !== draggedClipIndexRef.current) return clip
+        const startTimeOnTimeline = Math.max(0, clip.startTimeOnTimeline + deltaTime)
+        const delta = startTimeOnTimeline - clip.startTimeOnTimeline
+        return { ...clip, startTimeOnTimeline, endTimeOnTimeline: clip.endTimeOnTimeline + delta }
+      }))
+      clipDragStartXRef.current += scrollDelta
+    }
+
+    let autoScrollElapsed = 0
+    let timer = setInterval(() => {
+      if (isDraggingClipRef.current) {
+        timerForClipMovingRef.current += 20
+        autoScrollElapsed += 20
+        if (autoScrollElapsed >= 40) {
+          autoScrollElapsed = 0
+          handleAutoScroll()
+        }
+      } else {
+        autoScrollElapsed = 0
+      }
+    }, 20)
 
     const handleMouseUp = (event) => {
       const draggedClipIndex = draggedClipIndexRef.current
@@ -914,7 +930,7 @@ function App() {
       document.removeEventListener('mouseup', handleMouseUp)
       clearInterval(timer)
     }
-  }, [isDraggingClipRef.current, clipDragStartXRef.current, pixelsPerSecond])
+  }, [pixelsPerSecond])
 
   //handle clip selection and deselection
   function handleClipClick(event, clip) {
