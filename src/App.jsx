@@ -1458,7 +1458,7 @@ function App() {
                         <div className='clipHandle audioClipHandle leftHandle' data-handle='left' style={{ position: 'absolute', left: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize', zIndex: 2 }}></div>
                         {audioCanvasHandler(clip, clipIndex)}
                         <div className='clipHandle audioClipHandle rightHandle' data-handle='right' style={{ position: 'absolute', right: 0, top: 0, width: '6px', height: '100%', backgroundColor: 'var(--timeline-bar-color-gray)', cursor: 'ew-resize', zIndex: 2 }}></div>
-                        <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 1 }}></div>
+                        <div className='clipSelectionBorder' style={{ position: 'absolute', inset: 0, border: '2px solid pink', boxSizing: 'border-box', pointerEvents: 'none', display: 'none', zIndex: 100 }}></div>
                       </div>
                     ))}
                     
