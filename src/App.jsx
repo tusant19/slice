@@ -355,6 +355,24 @@ function App() {
         setDuration(projectDuration)
         console.log('Project duration updated to:', projectDuration)
       }
+      let availableTrackIndex = -1
+      //find the lowest available track index for the new clip
+      for (let i = 0; i < videoTrackCount.current; i++) {
+        let isTrackOverlapping = videoClips.some((clip) => clip.trackIndex === i && overlaps(clip))
+        console.error('isTrackOverlapping for track index', i, ':', isTrackOverlapping)
+        if (!isTrackOverlapping) {
+          console.log('Available track index found:', i)
+          availableTrackIndex = i
+          break
+        }
+      }
+      // if no available track index found, add a new track
+      if (availableTrackIndex === -1) {
+        videoTrackCount.current += 1
+        setVideoTrackCountState(videoTrackCount.current)
+        console.log('New video track added:', videoTrackCount.current - 1)
+        availableTrackIndex = videoTrackCount.current - 1
+      }
       let newClip = {
         title: file.name,
         duration: clipDuration,
@@ -364,7 +382,7 @@ function App() {
         insideClipStartTime: insideClipStartTime,
         insideClipEndTime: insideClipEndTime,
         file: file,
-        trackIndex: 0,
+        trackIndex: availableTrackIndex,
         type: 'video',
         expandableLeft: false,
         expandableRight: false,
@@ -373,6 +391,24 @@ function App() {
       setVideoClips(prevClips => [...prevClips, newClip])
     }
     if (audioBuffersOfFilesRef.current.get(file)?.length) {
+      let availableTrackIndex = -1
+      //find the lowest available track index for the new clip
+      for (let i = 0; i < audioTrackCount.current; i++) {
+        let isTrackOverlapping = audioClips.some((clip) => clip.trackIndex === i && overlaps(clip))
+        console.error('isTrackOverlapping for track index', i, ':', isTrackOverlapping)
+        if (!isTrackOverlapping) {
+          console.log('Available audio track index found:', i)
+          availableTrackIndex = i
+          break
+        }
+      }
+      // if no available track index found, add a new track
+      if (availableTrackIndex === -1) {
+        audioTrackCount.current += 1
+        setAudioTrackCountState(audioTrackCount.current)
+        console.log('New audio track added:', audioTrackCount.current - 1)
+        availableTrackIndex = audioTrackCount.current - 1
+      }
       setAudioClips(prevClips => [...prevClips, {
         title: file.name,
         duration: clipDuration,
@@ -382,7 +418,7 @@ function App() {
         insideClipStartTime,
         insideClipEndTime,
         file,
-        trackIndex: 0,
+        trackIndex: availableTrackIndex,
         type: 'audio',
       }])
     }
@@ -1259,10 +1295,22 @@ function App() {
     const start = Math.max(0, (event.clientX - container.getBoundingClientRect().left + container.scrollLeft) / pixelsPerSecond)
     const end = start + details.duration
     let trackIndex = Number(track.dataset.trackIndex)
-    while (audioClipsRef.current.some(clip => clip.trackIndex === trackIndex && start < clip.endTimeOnTimeline && end > clip.startTimeOnTimeline)) trackIndex++
-    if (trackIndex >= audioTrackCount.current) {
-      audioTrackCount.current = trackIndex + 1
-      setAudioTrackCountState(audioTrackCount.current)
+    // check if the new clip overlaps with any existing clips on the same track
+    const overlappingClip = audioClipsRef.current.find(clip => clip.trackIndex === trackIndex && !(end <= clip.startTimeOnTimeline || start >= clip.endTimeOnTimeline))
+    console.error('ran')
+    if (overlappingClip) {
+      console.log('New audio clip overlaps with existing clip on track', trackIndex, 'Finding next available track index...')
+      // if it does, find the next available track index that doesn't overlap
+      let nextTrackIndex = trackIndex + 1
+      while (audioClipsRef.current.some(clip => clip.trackIndex === nextTrackIndex && !(end <= clip.startTimeOnTimeline || start >= clip.endTimeOnTimeline))) {
+        nextTrackIndex++
+      }
+      trackIndex = nextTrackIndex
+      // if the next available track index is greater than the current audioTrackCount, update the audioTrackCount
+      if (trackIndex >= audioTrackCount.current) {
+        audioTrackCount.current = trackIndex + 1
+        setAudioTrackCountState(audioTrackCount.current)
+      }
     }
     setAudioClips(clips => [...clips, { title: file.name, duration: details.duration, sourceDuration: details.duration, startTimeOnTimeline: start, endTimeOnTimeline: end, insideClipStartTime: 0, insideClipEndTime: details.duration, file, trackIndex, type: 'audio' }])
     setDuration(value => Math.max(value, end))
