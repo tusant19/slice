@@ -1320,11 +1320,48 @@ function App() {
           change = Math.max(change, previousEnd - start)
           start += change
           insideStart += change
+
+          // check if the new start time is close to any other clip's end time on any track and snap to it if within a threshold
+          const snapThreshold = 3 / pixelsPerSecond
+          const snapDistance = snapThreshold
+          let snapPosition = null
+          clips.forEach((other, j) => {
+            if (j === i) return
+            const edges = other.trackIndex === clip.trackIndex ? [other.endTimeOnTimeline] : [other.startTimeOnTimeline, other.endTimeOnTimeline]
+            edges.forEach(edge => {
+              const distance = Math.abs(edge - start)
+              if (edge >= previousEnd && edge <= clip.endTimeOnTimeline - min && distance <= snapDistance) {
+                snapPosition = edge
+              }
+            })
+          })
+          if (snapPosition !== null) {
+            start = snapPosition
+            insideStart = clip.insideClipStartTime + start - clip.startTimeOnTimeline
+          }
         } else {
           const nextStart = Math.min(Infinity, ...clips.filter((other, j) => j !== i && other.trackIndex === clip.trackIndex && other.startTimeOnTimeline >= end).map(other => other.startTimeOnTimeline))
           const change = Math.max(min - clip.duration, Math.min((clip.sourceDuration || insideEnd) - insideEnd, nextStart - end, delta))
           end += change
           insideEnd += change
+          // check if the new end time is close to any other clip's start time on any track and snap to it if within a threshold
+          const snapThreshold = 3 / pixelsPerSecond
+          const snapDistance = snapThreshold
+          let snapPosition = null
+          clips.forEach((other, j) => {
+            if (j === i) return
+            const edges = other.trackIndex === clip.trackIndex ? [other.startTimeOnTimeline] : [other.startTimeOnTimeline, other.endTimeOnTimeline]
+            edges.forEach(edge => {
+              const distance = Math.abs(edge - end)
+              if (edge >= clip.startTimeOnTimeline + min && edge <= clip.endTimeOnTimeline + ((clip.sourceDuration || insideEnd) - insideEnd) && distance <= snapDistance) {
+                snapPosition = edge
+              }
+            })
+          })
+          if (snapPosition !== null) {
+            end = snapPosition
+            insideEnd = clip.insideClipEndTime + end - clip.endTimeOnTimeline
+          }
         }
         return { ...clip, startTimeOnTimeline: start, endTimeOnTimeline: end, duration: end - start, insideClipStartTime: insideStart, insideClipEndTime: insideEnd }
       }))
