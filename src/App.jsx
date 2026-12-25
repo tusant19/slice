@@ -21,6 +21,7 @@ function App() {
   const currentTimeRef = useRef(0)
   const [currentTimeState, setCurrentTimeState] = useState(0)
   const [timelineScrollLeft, setTimelineScrollLeft] = useState(0)
+  const timelineScrollbarRef = useRef(null)
   const startXRef = useRef(0)
   const isDraggingRef = useRef(false)
   const endXRef = useRef(0)
@@ -437,20 +438,25 @@ function App() {
       setCanvasSize(ctx, width, height)
     }
     if (videoClips.length === 0) return;
-    let clipToDisplay = videoClips.find((clip) => currentTimeRef.current >= clip.startTimeOnTimeline && currentTimeRef.current <= clip.endTimeOnTimeline)
+    const previewTime = currentTimeRef.current
+    let clipToDisplay = videoClips.find((clip) => previewTime >= clip.startTimeOnTimeline && previewTime < clip.endTimeOnTimeline)
     let multipleClips = false
     // check if multiple clips are overlapping at current time
-    let overlappingClips = videoClips.filter((clip) => currentTimeRef.current >= clip.startTimeOnTimeline && currentTimeRef.current <= clip.endTimeOnTimeline)
+    let overlappingClips = videoClips.filter((clip) => previewTime >= clip.startTimeOnTimeline && previewTime < clip.endTimeOnTimeline)
     if (overlappingClips.length > 1) {
       multipleClips = true
     }
+    const frameCanvas = document.createElement('canvas')
+    frameCanvas.width = width
+    frameCanvas.height = height
+    const frameCtx = frameCanvas.getContext('2d')
     if (!multipleClips && clipToDisplay) {
       let fileFromFiles = clipToDisplay ? clipToDisplay.file : null
       if (clipToDisplay) {
-        let timeInClip = currentTimeRef.current - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
+        let timeInClip = previewTime - clipToDisplay.startTimeOnTimeline + clipToDisplay.insideClipStartTime;
         timeInClip = timeSyncedWithFrameRate(timeInClip)
         
-        let ctx = editCanvasRef.current.getContext('2d')
+        let ctx = frameCtx
         let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
         if (framesOfFile) {
           let frameIndex = Math.floor(timeInClip * framesOfFile.frameRate)
@@ -471,20 +477,20 @@ function App() {
     } else if (multipleClips) {
       //loop trough all overlapping clips and draw from the lowest track index to the highest track index
       let overlappingClipsSorted = overlappingClips.sort((a, b) => a.trackIndex - b.trackIndex)
-      let ctx = editCanvasRef.current.getContext('2d')
+      let ctx = frameCtx
       for (let i = 0; i < overlappingClipsSorted.length; i++) {
         let clip = overlappingClipsSorted[i]
         let fileFromFiles = clip ? clip.file : null
         if (clip) {
-          let timeInClip = currentTimeRef.current - clip.startTimeOnTimeline + clip.insideClipStartTime;
+          let timeInClip = previewTime - clip.startTimeOnTimeline + clip.insideClipStartTime;
           timeInClip = timeSyncedWithFrameRate(timeInClip)
           let framesOfFile = framesOfFilesRef.current[fileFromFiles.name]
           if (framesOfFile) {
             let frameIndex = Math.floor(timeInClip * framesOfFile.frameRate)
-            await drawFrameAtIndex(fileFromFiles, frameIndex, framesOfFile.frameRate, ctx, () => renderRequest === frameRenderRequestRef.current)
+            await drawFrameAtIndex(fileFromFiles, frameIndex, framesOfFile.frameRate, ctx, () => renderRequest === frameRenderRequestRef.current, false, i === 0)
           } else {
             console.log('No cached frames found for file:', fileFromFiles.name)
-            // draw text that says "The file is still loading, please wait..." on the canvas with white background
+            // draw text that says "The file is still loading, please wait..." on the canvas
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
             ctx.fillStyle = 'white';
             ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -498,12 +504,15 @@ function App() {
       }
     } else {
       //clear canvas if no clip is at current time
-      let ctx = editCanvasRef.current.getContext('2d')
-      ctx.clearRect(0, 0, editCanvasRef.current.width, editCanvasRef.current.height);
+      frameCtx.clearRect(0, 0, width, height)
     }
+    if (renderRequest !== frameRenderRequestRef.current) return
+    const previewCtx = editCanvasRef.current.getContext('2d')
+    previewCtx.clearRect(0, 0, width, height)
+    if (overlappingClips.length) previewCtx.drawImage(frameCanvas, 0, 0)
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const renderRequest = ++frameRenderRequestRef.current
     const scheduledAt = performance.now()
     const animationFrame = requestAnimationFrame(() => {
@@ -682,7 +691,7 @@ function App() {
     let clipWidth = clipDuration * pixelsPerSecond
     let canvasHeight = window.innerHeight * 0.07
     let canvasWidth = clipWidth
-    const cacheKey = [clipIndex, clipWidth, canvasHeight, canvasWidth, timelineScrollLeft].join(':')
+    const cacheKey = [clipIndex, clipWidth, canvasHeight, canvasWidth].join(':')
     const cached = audioClipElementsRef.current.get(clip)
     if (cached?.key === cacheKey) return cached.element
 
@@ -1518,7 +1527,7 @@ function App() {
               <div className='theTopOfTheHandleThingy' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ position: 'absolute', bottom: 'calc(100% - 4vh)', left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px - 6px)`, height: '1vh', width: '18px', backgroundColor: 'var(--timeline-bar-color-gray2)', zIndex: '1101', pointerEvents: 'auto' }}></div>
               <div className='timelineCurrentTime' onMouseDown={timelineBarClickStart} onMouseUp={timelineBarClickEnd} style={{ left: `calc(10vw + ${currentTimeState * pixelsPerSecond - timelineScrollLeft}px)`, height: '35vh', width: '6px', backgroundColor: 'var(--timeline-bar-color-gray)', position: 'absolute', top: '3.5vh', pointerEvents: 'auto', zIndex: '1100' }}></div> 
           </div>
-          <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '100%', width: '100%', maxHeight: '40vh', overflowX: 'hidden', overflowY: 'auto' }}>
+          <div className='tracksContainer' style={{ gridRow: '3', gridColumn: '1 / -1', display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', height: '95%', width: '100%', maxHeight: '40vh', overflowX: 'hidden', overflowY: 'auto' }}>
             <div className='trackNamesContainer' style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '10vw', borderRight: '1px solid var(--border-dark-2)' }}>
               {Array.from({ length: videoTrackCountState }, (_, index) => videoTrackCount.current - index - 1).map((trackIndex) => (
                 <div key={trackIndex} className='videoTrackName' style={{ minHeight: '7vh', display: 'flex', justifyContent: 'flex-start', alignItems: 'center', width: '10vh', borderBottom: '1px solid var(--border-dark-2)' }}>
@@ -1531,7 +1540,7 @@ function App() {
                 </div>
               ))}
             </div>
-            <div className='innerTracksContainer' onScroll={(event) => setTimelineScrollLeft(event.currentTarget.scrollLeft)} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '90vw' , overflowX: 'auto', overflowY: 'visible', position: 'relative'}}>
+            <div className='innerTracksContainer' onScroll={(event) => { setTimelineScrollLeft(event.currentTarget.scrollLeft); if (timelineScrollbarRef.current) timelineScrollbarRef.current.scrollLeft = event.currentTarget.scrollLeft }} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', height: 'max-content', minHeight: '100%', width: '90vw', overflowX: 'auto', overflowY: 'visible', position: 'relative', scrollbarWidth: 'none' }}>
               <div className='videoTracksContainer'  style={{ minWidth: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond) }}>
                 
                 {Array.from({ length: videoTrackCountState }, (_, index) => videoTrackCountState - index - 1).map((trackIndex) => (
@@ -1579,6 +1588,7 @@ function App() {
               </div>
             </div>
           </div>
+            <div className='timelineHorizontalScrollbar' ref={timelineScrollbarRef} onScroll={(event) => { const timeline = document.querySelector('.innerTracksContainer'); if (timeline) timeline.scrollLeft = event.currentTarget.scrollLeft }} style={{ position: 'fixed', left: '10vw', bottom: '5dvh', width: '90vw', height: '16px', overflowX: 'auto', overflowY: 'hidden', zIndex: 1200, background: 'var(--bg-dark-1)' }}><div style={{ width: Math.max(window.innerWidth * 0.9, duration * pixelsPerSecond), height: '1px' }}></div></div>
           </div>
         </div>
       </div>

@@ -227,7 +227,7 @@ function resolvePendingFrameDraws(key, frame) {
     waiters.forEach(resolve => resolve(frame));
 }
 
-async function drawFrameAtIndex(file, frameIndex, frameRate, ctx, isCurrent, prefetch = false) {
+async function drawFrameAtIndex(file, frameIndex, frameRate, ctx, isCurrent, prefetch = false, clearCanvas = true) {
     if ((!ctx && !prefetch) || !Number.isFinite(frameIndex) || !Number.isFinite(frameRate) || frameRate <= 0) return false;
     const requestStarted = performance.now();
     let fileId = frameFileIds.get(file);
@@ -251,7 +251,7 @@ async function drawFrameAtIndex(file, frameIndex, frameRate, ctx, isCurrent, pre
                 const waiters = pendingFrameDraws.get(key) || [];
                 waiters.push(frame => {
                     const shouldDraw = frame && (!isCurrent || isCurrent());
-                    if (shouldDraw) drawCachedFrameOnCanvas(frame, ctx);
+                    if (shouldDraw) drawCachedFrameOnCanvas(frame, ctx, clearCanvas);
                     resolve(!!shouldDraw);
                 });
                 pendingFrameDraws.set(key, waiters);
@@ -308,19 +308,19 @@ async function drawFrameAtIndex(file, frameIndex, frameRate, ctx, isCurrent, pre
     if (prefetch) return true;
     cachedVideoFrames.delete(key);
     cachedVideoFrames.set(key, bitmap);
-    drawCachedFrameOnCanvas(bitmap.frame, ctx);
+    drawCachedFrameOnCanvas(bitmap.frame, ctx, clearCanvas);
     return true;
 }
 
-async function drawCachedFrameOnCanvas (frame, ctx, bgColor ) {
+async function drawCachedFrameOnCanvas (frame, ctx, clearCanvas = true) {
     if (!ctx || !frame) {
         //TO FIX: last few frames of video are not being drawn on canvas
         return;
     }
-    //draw black base
-    let colorForBg = bgColor || 'black';
-    ctx.fillStyle = colorForBg;
-    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    if (clearCanvas) {
+        ctx.fillStyle = 'black';
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    }
     //get offsets and sizes needed to fit the frame into the canvas dimensions (centered)
     let getDrawingOffsets = fitToAspectRatio(frame.width, frame.height, ctx.canvas.width, ctx.canvas.height);
     //draw the frame on the canvas
@@ -406,11 +406,16 @@ async function exportToMp4(projectDuration, frameRate, videoClips, audioClips, e
         let timestamp = i * frameInterval;
         //find active clips at this timestamp
         let activeClips = videoClips.filter(clip => {
-            return clip.startTimeOnTimeline <= timestamp && clip.endTimeOnTimeline >= timestamp;
-        });
-        for (let clip of activeClips) {
-            const sourceTime = timestamp - clip.startTimeOnTimeline + clip.insideClipStartTime;
-            await drawFrameAtIndex(clip.file, Math.floor(sourceTime * clip.frameRate), clip.frameRate, exportCanvas.getContext('2d'));
+            return clip.startTimeOnTimeline <= timestamp && clip.endTimeOnTimeline > timestamp;
+        }).sort((a, b) => a.trackIndex - b.trackIndex || a.startTimeOnTimeline - b.startTimeOnTimeline);
+        if (activeClips.length) {
+            for (let j = 0; j < activeClips.length; j++) {
+                const clip = activeClips[j];
+                const sourceTime = timestamp - clip.startTimeOnTimeline + clip.insideClipStartTime;
+                await drawFrameAtIndex(clip.file, Math.floor(sourceTime * clip.frameRate), clip.frameRate, exportCanvas.getContext('2d'), undefined, false, j === 0);
+            }
+        } else {
+            exportCanvas.getContext('2d').clearRect(0, 0, width, height);
         }
         let frameDuration = Math.min(1 / frameRate, projectDuration - timestamp);
         frameCount++;
