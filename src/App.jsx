@@ -1078,6 +1078,7 @@ function App() {
               let expandableLeft = clip.expandableLeft
               let expandableRight = clip.expandableRight
               if (clipHandleRef.current === 'left') {
+                //main logic
                 let delta = Math.min(clip.duration - minDuration, Math.max(-Math.min(clip.startTimeOnTimeline, clip.insideClipStartTime), targetTime - clip.startTimeOnTimeline))
                 let previousClipEnd = Math.max(0, ...prevClips
                   .filter((otherClip, otherIndex) => otherIndex !== index && otherClip.trackIndex === clip.trackIndex && otherClip.endTimeOnTimeline <= clip.startTimeOnTimeline)
@@ -1085,13 +1086,30 @@ function App() {
                 delta = Math.max(delta, previousClipEnd - clip.startTimeOnTimeline)
                 newStartTime += delta
                 newInsideClipStartTime += delta
-                if (newInsideClipStartTime > 0) {
-                  expandableLeft = true;
-                  console.log('Clip is expandable on the left side' + newInsideClipStartTime + ' > 0')
-                } else {
-                  expandableLeft = false;
+                // Snap to the nearest valid clip edge within 20px seconds.
+                let snapThreshold = 3 / pixelsPerSecond
+                let snapDistance = snapThreshold
+                let snapPosition = null
+                prevClips.forEach((otherClip, otherIndex) => {
+                  if (otherIndex === index) return
+                  let edges = otherClip.trackIndex === clip.trackIndex
+                    ? [otherClip.endTimeOnTimeline]
+                    : [otherClip.startTimeOnTimeline, otherClip.endTimeOnTimeline]
+                  edges.forEach(edge => {
+                    let distance = Math.abs(edge - newStartTime)
+                    if (edge >= previousClipEnd && edge <= clip.endTimeOnTimeline - minDuration && distance <= snapDistance) {
+                      snapDistance = distance
+                      snapPosition = edge
+                    }
+                  })
+                })
+                if (snapPosition !== null) {
+                  newStartTime = snapPosition
                 }
+                newInsideClipStartTime = clip.insideClipStartTime + newStartTime - clip.startTimeOnTimeline
+                expandableLeft = newInsideClipStartTime > 0
               } else if (clipHandleRef.current === 'right') {
+                //main logic
                 let nextClipStart = Math.min(Infinity, ...prevClips
                   .filter((otherClip, otherIndex) => otherIndex !== index && otherClip.trackIndex === clip.trackIndex && otherClip.startTimeOnTimeline >= clip.endTimeOnTimeline)
                   .map(otherClip => otherClip.startTimeOnTimeline))
@@ -1099,12 +1117,28 @@ function App() {
                 let delta = Math.max(minDuration - clip.duration, Math.min(maxDelta, targetTime - clip.endTimeOnTimeline))
                 newEndTime += delta
                 newInsideClipEndTime += delta
-                if (newInsideClipEndTime < (clip.sourceDuration)) {
-                  expandableRight = true;
-                  console.log('Clip is expandable on the right side' + newInsideClipEndTime + ' < ' + (clip.sourceDuration))
-                } else {
-                  expandableRight = false;
+                // Snap to the nearest valid clip edge within snapThreshold seconds.
+                let snapThreshold = 3 / pixelsPerSecond
+                let snapDistance = snapThreshold
+                let snapPosition = null
+                prevClips.forEach((otherClip, otherIndex) => {
+                  if (otherIndex === index) return
+                  let edges = otherClip.trackIndex === clip.trackIndex
+                    ? [otherClip.startTimeOnTimeline]
+                    : [otherClip.startTimeOnTimeline, otherClip.endTimeOnTimeline]
+                  edges.forEach(edge => {
+                    let distance = Math.abs(edge - newEndTime)
+                    if (edge >= clip.startTimeOnTimeline + minDuration && edge <= clip.endTimeOnTimeline + maxDelta && distance <= snapDistance) {
+                      snapDistance = distance
+                      snapPosition = edge
+                    }
+                  })
+                })
+                if (snapPosition !== null) {
+                  newEndTime = snapPosition
                 }
+                newInsideClipEndTime = clip.insideClipEndTime + newEndTime - clip.endTimeOnTimeline
+                expandableRight = newInsideClipEndTime < clip.sourceDuration
               }
               return { ...clip, startTimeOnTimeline: newStartTime, endTimeOnTimeline: newEndTime, duration: newEndTime - newStartTime, insideClipStartTime: newInsideClipStartTime, insideClipEndTime: newInsideClipEndTime, expandableLeft: expandableLeft, expandableRight: expandableRight}
             }
